@@ -472,7 +472,7 @@ async def run_election(game: Game):
             except asyncio.CancelledError:
                 pass
             speech.open = False
-            ended, outcome = await handle_skill(game, (player, skill, target))
+            ended, outcome, _ = await handle_skill(game, (player, skill, target))
             game.election_booms += 1
             need = booms_needed(game)
             if game.election_booms >= need:

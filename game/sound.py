@@ -41,9 +41,26 @@ async def beep(game: Game, channel: discord.abc.GuildChannel | None, left: int |
     channel at a time), so at night it follows whoever is acting. Never raises."""
     if not config.SOUND_ENABLED or channel is None or game.guild is None:
         return
+    name = config.SOUND_NAMES.get(left) or next(iter(config.SOUND_NAMES.values()), None)
+    await play(game, channel, name)
+
+
+async def alert(game: Game) -> None:
+    """The alert sound (config.ALERT_SOUND) in the main voice channel: a new day, or a day skill. Never raises."""
+    await play(game, game.voice_channel, config.ALERT_SOUND)
+
+
+async def resume_sound(game: Game) -> None:
+    """The sound (config.RESUME_SOUND) when the interrupted speaker gets the floor back. Never raises."""
+    await play(game, game.voice_channel, config.RESUME_SOUND)
+
+
+async def play(game: Game, channel: discord.abc.GuildChannel | None, name: str | None) -> None:
+    """Play the soundboard sound `name` in this voice channel. Never raises."""
+    if not config.SOUND_ENABLED or channel is None or game.guild is None or not name:
+        return
     try:
-        name = config.SOUND_NAMES.get(left) or next(iter(config.SOUND_NAMES.values()), None)
-        sound = await _find_sound(game, name) if name else None
+        sound = await _find_sound(game, name)
         if sound is None:
             return
         me = game.guild.me

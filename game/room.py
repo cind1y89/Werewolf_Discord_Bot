@@ -265,12 +265,13 @@ async def create_dead_zone(game: Game) -> None:
 
 
 async def sync_dead_zone(game: Game) -> None:
-    """Let in every real player who has died since the last time."""
+    """Let in every real player who has died since the last time, except those who still give last words."""
     zone = game.dead_zone
     if zone is None:
         return
     for p in game.players.values():
-        if p.is_fake or p.state.get("is_alive", True) or p.id in game.dead_zone_members:
+        if p.is_fake or p.state.get("is_alive", True) or p.id in game.dead_zone_members \
+                or p.id in game.last_words_pending:
             continue
         try:
             await zone.set_permissions(

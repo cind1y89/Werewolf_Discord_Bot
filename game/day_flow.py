@@ -12,10 +12,10 @@ from . import night as N
 from .deaths import apply_deaths
 from .models import Game, Player
 from .night_flow import OwnedView, PickSelect, collect, countdown, lock_voice, say, start_warnings, stop_warnings
-from .room import gather_players, move_wolves, refresh_cards
+from .room import gather_players, move_wolves, refresh_cards, sync_dead_zone
 from .sheriff import weights as sheriff_weights
-from .sound import beep
-from .sheriff_flow import run_election, settle_badge, speaking_order_today
+from .sound import alert, beep, resume_sound
+from .sheriff_flow import EXPLODE_SKILLS, run_election, settle_badge, speaking_order_today
 from .win import Outcome, evaluate
 
 
@@ -65,8 +65,11 @@ def speech_reminder(game: Game, player: Player):
 # ---------------------------------------------------------------- last words
 async def last_words(game: Game, ids: list[int]) -> None:
     """遺言: each of these (dead) players speaks once, in seat order, with the usual speaking time.
-    Only called for deaths that leave the day running, so a self-destruct never gets here."""
-    for pid in sorted(dict.fromkeys(ids), key=lambda i: game.players[i].seat):
+    Only called for deaths that leave the day running, so a self-destruct never gets here.
+    Each one enters the dead zone only after their last words."""
+    ids = list(dict.fromkeys(ids))
+    game.last_words_pending.update(ids)
+    for pid in sorted(ids, key=lambda i: game.players[i].seat):
         player = game.players[pid]
         name = seat_label(game, pid)
         game.dead_may_speak.add(pid)
@@ -91,6 +94,8 @@ async def last_words(game: Game, ids: list[int]) -> None:
             await lock_voice(game, set())
         await msg.edit(content=f"🕯️ {name} 遺言結束。", view=None)
         game.history.append(f"{name} 留下遺言。")
+        game.last_words_pending.discard(pid)
+        await sync_dead_zone(game)  # now they may enter the dead zone
 
 
 async def announce_deaths(game: Game, deaths: list[tuple[int, list[str]]]) -> None:
@@ -192,13 +197,21 @@ class SkillPanel(OwnedView):
 class SpeechState:
     """Skill requests made during the speeches, shared by every speaker's message."""
 
-    def __init__(self):
+    def __init__(self, only: set[str] | None = None):
         self.queue: asyncio.Queue = asyncio.Queue()
         self.open = True
+        self.only = only  # skills allowed in these speeches (None: all); the 平票PK allows only wolf self-destructs
+
 
     def submit(self, player: Player, skill: str, target: int | None) -> None:
         if self.open:
             self.queue.put_nowait((player, skill, target))
+
+
+def speech_skills(game: Game, player: Player | None, speech: SpeechState) -> list[str]:
+    """The day skills this player may use in these speeches."""
+    skills = D.day_skills(game, player) if player else []
+    return [s for s in skills if speech.only is None or s in speech.only]
 
 
 class SpeechView(discord.ui.View):
@@ -220,9 +233,12 @@ class SpeechView(discord.ui.View):
     @discord.ui.button(label="發動技能", style=discord.ButtonStyle.danger, emoji="💥")
     async def skill(self, interaction: discord.Interaction, button: discord.ui.Button):
         player = self.game.players.get(interaction.user.id)
-        skills = D.day_skills(self.game, player) if player else []
+        skills = speech_skills(self.game, player, self.speech)
         if not skills:
-            await interaction.response.send_message(D.no_day_skill_text(self.game, player), ephemeral=True)
+            text = D.no_day_skill_text(self.game, player)
+            if self.speech.only is not None and player and D.day_skills(self.game, player):
+                text = "平票PK期間只有狼人可以自爆，其他技能不能發動。"
+            await interaction.response.send_message(text, ephemeral=True)
             return
         await interaction.response.send_message(
             "選擇要發動的技能：", view=SkillPanel(self.game, player, skills, self.speech), ephemeral=True
@@ -233,23 +249,25 @@ def bot_skill(game: Game, speech: SpeechState) -> None:
     """Test mode: now and then a bot player uses a day skill, so those paths get exercised."""
     if random.random() > 0.06:
         return
-    bots = [p for p in N.alive(game) if p.is_fake and D.day_skills(game, p)]
+    bots = [p for p in N.alive(game) if p.is_fake and speech_skills(game, p, speech)]
     if not bots:
         return
     bot = random.choice(bots)
-    skill = random.choice(D.day_skills(game, bot))
+    skill = random.choice(speech_skills(game, bot, speech))
     target = random.choice(D.skill_targets(game, bot)).id if skill in D.SKILLS_NEEDING_TARGET else None
     speech.submit(bot, skill, target)
 
 
-async def handle_skill(game: Game, request) -> tuple[bool, Outcome | None]:
-    """Run one skill request. Returns (does the day end now, outcome if the game is decided)."""
+async def handle_skill(game: Game, request) -> tuple[bool, Outcome | None, bool]:
+    """Run one skill request. Returns (does the day end now, outcome if the game is decided,
+    do the speeches stop and the exile vote start now)."""
     player, skill, target = request
     if skill not in D.day_skills(game, player):
-        return False, None
+        return False, None, False
     if skill in D.SKILLS_NEEDING_TARGET and (target is None or not game.players[target].state["is_alive"]):
-        return False, None
+        return False, None, False
     event = D.use_day_skill(game, player, skill, target)
+    await alert(game)  # a self-destruct or another day skill
     await say(game, event.text)
     game.history.append(f"第{game.night_number}天：" + event.text.replace("**", ""))
     await announce_deaths(game, event.deaths)  # everyone who died, links included
@@ -257,20 +275,21 @@ async def handle_skill(game: Game, request) -> tuple[bool, Outcome | None]:
     await settle_badge(game)
     outcome = evaluate(game)
     if not event.ends_day and not outcome:
-        # the day goes on (a failed knight duel): the dead get last words. A sudden night gives none.
+        # a knight duel (won or failed): the dead get last words. A sudden night gives none.
         await last_words(game, [pid for pid, _ in event.deaths] + [pid for pid, _ in extra])
-    return event.ends_day, outcome
+    return event.ends_day, outcome, event.to_vote
 
 
 async def run_speeches(game: Game, order: list[Player] | None = None,
-                       title: str = "🎤 發言順序（順時針）：") -> tuple[bool, Outcome | None]:
+                       title: str = "🎤 發言順序（順時針）：", pk: bool = False) -> tuple[bool, Outcome | None]:
     """Everyone speaks in turn, or just `order` (the 平票PK speakers).
+    `pk`: the 平票PK speeches, where only wolf self-destructs may be used.
     Returns (the day ended early by a skill, outcome if the game is decided)."""
     order = D.speaking_order(game) if order is None else order
     if not order:
         return False, None
     await say(game, title + " → ".join(f"{p.seat}號" + ("🎖️" if p.id == game.sheriff else "") for p in order))
-    speech = SpeechState()
+    speech = SpeechState(only=EXPLODE_SKILLS if pk else None)
     loop = asyncio.get_running_loop()
     try:
         for speaker in order:
@@ -279,46 +298,60 @@ async def run_speeches(game: Game, order: list[Player] | None = None,
             if speaker.id in game.silenced:  # 禁言: stays muted, their turn is skipped
                 await say(game, f"🤐 **{seat_label(game, speaker.id)}** 被禁言，今天不能發言（仍可投票）。")
                 continue
-            await lock_voice(game, {speaker.id})
-            view = SpeechView(game, speaker, speech)
             name = seat_label(game, speaker.id)
-            timing = f"請在 {countdown(game.speak_seconds)} 前說完" if game.speak_seconds else "不限時，說完請按「跳過」"
-            msg = await game.channel.send(  # not say(): the mention must notify the speaker
-                f"{speaker.member.mention} 🎤 **輪到你發言了！**（{name}）\n{timing}。", view=view)
-            if speaker.is_fake:
-                deadline = loop.time() + random.uniform(*config.FAKE_ACT_DELAY)
-            else:  # no deadline when speaking time is unlimited: only 跳過 ends the turn
-                deadline = loop.time() + game.speak_seconds if game.speak_seconds else None
+            ended = outcome = to_vote = False
+            resumed = False
             bot_skill(game, speech)
-            ended = outcome = None
-            warn = None if speaker.is_fake else start_warnings(game.speak_seconds, speech_reminder(game, speaker))
-            try:
-                while speaker.state["is_alive"]:
-                    waiters = {asyncio.ensure_future(view.event.wait()), asyncio.ensure_future(speech.queue.get())}
-                    try:
-                        done, _ = await asyncio.wait(
-                            waiters, timeout=None if deadline is None else max(0, deadline - loop.time()),
-                            return_when=asyncio.FIRST_COMPLETED
-                        )
-                    finally:  # also when the game is cancelled mid-speech
-                        for task in waiters:
-                            if not task.done():
-                                task.cancel()
-                    if not done or view.event.is_set():
-                        break  # timeout or skip
-                    request = next(iter(done)).result()
-                    ended, outcome = await handle_skill(game, request)
-                    if ended or outcome:
-                        break
-                    if speaker.state["is_alive"]:
-                        await lock_voice(game, {speaker.id})  # last words muted them again
-            finally:
-                stop_warnings(warn)
-                view.stop()
-                await lock_voice(game, set())  # muted again at once, on skip, timeout or cancel
-            await msg.edit(content=f"🎤 {name} 發言結束。", view=None)
-            if ended or outcome:
+            # One speaking turn. A skill that leaves the speaker alive (a failed knight duel) gives the
+            # floor back to this same speaker, with a fresh speaking time, after the last words.
+            while speaker.state["is_alive"]:
+                await lock_voice(game, {speaker.id})
+                view = SpeechView(game, speaker, speech)
+                timing = f"請在 {countdown(game.speak_seconds)} 前說完" if game.speak_seconds else "不限時，說完請按「跳過」"
+                head = "🎤 **回到你的發言！**" if resumed else "🎤 **輪到你發言了！**"
+                if resumed:
+                    await resume_sound(game)  # back to the interrupted speaker
+                msg = await game.channel.send(  # not say(): the mention must notify the speaker
+                    f"{speaker.member.mention} {head}（{name}）\n{timing}。", view=view)
+                if speaker.is_fake:
+                    deadline = loop.time() + random.uniform(*config.FAKE_ACT_DELAY)
+                else:  # no deadline when speaking time is unlimited: only 跳過 ends the turn
+                    deadline = loop.time() + game.speak_seconds if game.speak_seconds else None
+                warn = None if speaker.is_fake else start_warnings(game.speak_seconds, speech_reminder(game, speaker))
+                request = None
+                try:
+                    while request is None:  # a skill that is not allowed here does not interrupt the speaker
+                        waiters = {asyncio.ensure_future(view.event.wait()), asyncio.ensure_future(speech.queue.get())}
+                        try:
+                            done, _ = await asyncio.wait(
+                                waiters, timeout=None if deadline is None else max(0, deadline - loop.time()),
+                                return_when=asyncio.FIRST_COMPLETED
+                            )
+                        finally:  # also when the game is cancelled mid-speech
+                            for task in waiters:
+                                if not task.done():
+                                    task.cancel()
+                        if not done or view.event.is_set():
+                            break  # timeout or skip
+                        request = next(iter(done)).result()
+                        if request[1] not in speech_skills(game, request[0], speech):
+                            request = None
+                finally:
+                    stop_warnings(warn)
+                    view.stop()
+                    await lock_voice(game, set())  # muted again at once, on skip, timeout, skill or cancel
+                if request is None:  # timeout or skip: this speaker is done
+                    await msg.edit(content=f"🎤 {name} 發言結束。", view=None)
+                    break
+                await msg.edit(content=f"🎤 {name} 的發言被技能打斷。", view=None)
+                ended, outcome, to_vote = await handle_skill(game, request)
+                if ended or outcome or to_vote:
+                    break
+                resumed = True
+            if ended or outcome or to_vote:
                 speech.open = False
+                if to_vote and not outcome:
+                    await say(game, "⏭ 發言結束，直接進入放逐投票。")
                 return bool(ended), outcome
     finally:
         speech.open = False
@@ -412,7 +445,7 @@ async def run_vote(game: Game) -> tuple[list[int], bool, Outcome | None]:
                         "之後由其他玩家在他們之中重新投票（平票者不能投票）。")
         game.history.append(f"第{game.night_number}天平票PK：{names}")
         order = D.speaking_order(game, only=set(tied))
-        ended, outcome = await run_speeches(game, order, "🎤 平票PK發言順序：")
+        ended, outcome = await run_speeches(game, order, "🎤 平票PK發言順序：", pk=True)
         if ended or outcome:  # a skill during the PK: sudden night, or the game is over
             return [], ended, outcome
         candidates = [pid for pid in tied if game.players[pid].state["is_alive"]]
@@ -544,12 +577,22 @@ async def announce_effects(game: Game) -> None:
 async def run_day(game: Game, night_result: N.NightResult) -> Outcome | None:
     """Play one day. Returns the outcome as soon as the game is decided, else None.
     Win checks run after the night's deaths and shots, after each skill, and after the exile vote.
-    A game that is already decided gets no last words."""
+    A game that is already decided gets no last words.
+    Whoever is still to give last words stays out of the dead zone until they have spoken."""
+    try:
+        return await _run_day(game, night_result)
+    finally:  # last words that never came (game over, sudden night): let them in now
+        game.last_words_pending.clear()
+        await sync_dead_zone(game)
+
+
+async def _run_day(game: Game, night_result: N.NightResult) -> Outcome | None:
     game.last_exiled = None
     await move_wolves(game, False)  # make sure every wolf is back before the day
     game.voice_phase = "day"
     await gather_players(game)  # everyone returns to the main voice channel, muted
     await lock_voice(game, set())
+    await alert(game)  # a new day starts
     game.last_wolf_night = False
     # 警長競選 comes first on the first day, BEFORE the night's deaths are announced: nobody knows yet who
     # died, so the night's dead still take part (they are treated as alive for the election only).
@@ -570,6 +613,7 @@ async def run_day(game: Game, night_result: N.NightResult) -> Outcome | None:
             for pid in hidden:
                 game.players[pid].state["is_alive"] = False
     speakers = await dawn(game, night_result, greeted=election_today)
+    game.last_words_pending.update(speakers)  # not into the dead zone before their last words
     await announce_effects(game)
     await refresh_cards(game)
     outcome = evaluate(game)
@@ -584,9 +628,10 @@ async def run_day(game: Game, night_result: N.NightResult) -> Outcome | None:
         game, order, "🎤 發言順序：" if order is None else "🎤 發言順序（警長最後發言）：")
     if outcome:
         return outcome
-    if ended:  # a self-destruct or a winning duel sends everyone straight to night, no last words
+    if ended:  # a self-destruct sends everyone straight to night, no last words
         return None
     speakers, ended, outcome = await run_vote(game)
+    game.last_words_pending.update(speakers)  # not into the dead zone before their last words
     await refresh_cards(game)
     outcome = outcome or evaluate(game)
     if outcome:

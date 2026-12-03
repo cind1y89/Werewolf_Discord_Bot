@@ -396,11 +396,13 @@ class WitchPanel(OwnedView):
 
     def header(self) -> str:
         game, v = self.prompt.game, self.opts["victim"]
-        text = "🧪 **女巫**\n" + (
-            f"昨晚被襲擊的是 **{N.label(game, v)}**。" if v is not None else "昨晚沒有人被襲擊。"
-        )
+        if N.resource_left(self.witch, "antidote") <= 0:  # the antidote is spent: the witch no longer learns who was attacked
+            news = "解藥已經使用完畢，請問要使用毒藥嗎？"
+        else:
+            news = f"昨晚被襲擊的是 **{N.label(game, v)}**。" if v is not None else "昨晚沒有人被襲擊。"
+        text = "🧪 **女巫**\n" + news
         text += f"\n解藥 {N.resource_left(self.witch, 'antidote')} 瓶，毒藥 {N.resource_left(self.witch, 'poison')} 瓶。同一晚只能用一瓶。毒藥不能對自己使用。"
-        if v == self.witch.id and not self.opts["self_heal_ok"]:
+        if N.resource_left(self.witch, "antidote") > 0 and v == self.witch.id and not self.opts["self_heal_ok"]:
             text += "\n（規則：女巫不能自救。）"
         return text
 

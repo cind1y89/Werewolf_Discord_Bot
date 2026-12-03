@@ -159,6 +159,7 @@ class DayEvent:
     text: str
     deaths: list[tuple[int, list[str]]]
     ends_day: bool  # True: skip the rest of the day and go straight to night
+    to_vote: bool = False  # True: stop the speeches and go straight to the exile vote (a won knight duel)
 
 
 def day_skills(game: Game, player: Player) -> list[str]:
@@ -210,10 +211,10 @@ def use_day_skill(game: Game, player: Player, skill: str, target: int | None = N
         target_p = game.players[target]
         if target_p.state["faction"] == "WEREWOLF":
             deaths = apply_deaths(game, [(target, "KNIGHT_DUEL")])
-            return DayEvent(f"⚔️ **{name}** 翻牌是騎士！決鬥對象 {N.label(game, target)} 是狼人，狼人出局，直接進入黑夜。",
-                            deaths, True)
+            return DayEvent(f"⚔️ **{name}** 翻牌是騎士！決鬥對象 {N.label(game, target)} 是狼人，狼人出局，發言結束，直接進入放逐投票。",
+                            deaths, False, True)
         deaths = apply_deaths(game, [(player.id, "KNIGHT_DUEL")])
-        return DayEvent(f"⚔️ **{name}** 翻牌是騎士！決鬥對象 {N.label(game, target)} 是好人，騎士以死謝罪，白天繼續。",
+        return DayEvent(f"⚔️ **{name}** 翻牌是騎士！決鬥對象 {N.label(game, target)} 是好人，騎士以死謝罪，回到原本的發言。",
                         deaths, False)
     events = [(player.id, "SUICIDE")]
     text = f"💥 **{name}** 自爆了！直接進入黑夜。"

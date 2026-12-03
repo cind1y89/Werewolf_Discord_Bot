@@ -87,6 +87,7 @@ class Game:
         self.last_card: dict[int, str] = {}  # the card text each player last received
         self.dead_zone: discord.TextChannel | None = None  # text channel only the dead can see
         self.dead_zone_members: set[int] = set()  # dead players already let into it
+        self.last_words_pending: set[int] = set()  # dead players who still give last words: kept out of the dead zone
         self.wolf_voice: discord.VoiceChannel | None = None  # private voice channel for the wolf turn
         self.wolf_leaks: list[str] = []  # non-wolf players who can still see the wolf channel
         self.wolf_access: set[int] = set()  # players given access to the wolf channel after setup
