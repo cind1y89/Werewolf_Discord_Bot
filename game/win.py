@@ -25,13 +25,34 @@ def _category(game: Game, player: Player) -> str | None:
     return role["initial_state"]["category"] if role else None
 
 
+def wolf_win_reason(game: Game, alive: list[Player]) -> str | None:
+    """Have the wolves met their victory rule with these players alive? The reason, else None.
+    屠邊: all citizens or all gods dead (a group never in the game is ignored; if neither was, 屠城).
+    屠城: all good players dead."""
+    good = [p for p in alive if p.state.get("faction") == "VILLAGER"]
+    wolf_targets = game.wolf_targets()
+    reason = None
+    side_groups = [SIDE_TARGETS[t] for t in wolf_targets if t in SIDE_TARGETS]
+    in_game = {_category(game, p) for p in game.players.values()}
+    for group in side_groups:
+        if group in in_game and not any(_category(game, p) == group for p in alive):
+            reason = "狼人屠光了所有平民" if group == "CITIZEN" else "狼人屠光了所有神職"
+            break
+    if CITY_TARGET in wolf_targets or not any(g in in_game for g in side_groups):
+        if not good:
+            reason = "狼人屠光了所有好人"
+    return reason
+
+
 def evaluate(game: Game) -> Outcome | None:
     """Return the outcome if the game is over, else None.
 
     - Good side wins when every wolf is dead.
     - Wolves win by the host's victory rule. 屠邊: all citizens or all gods dead (a group that was
       never in the game is ignored; if neither was, it behaves like 屠城). 屠城: all good players dead.
-    - If both sides' conditions are met at once (or nobody is left), it is a draw."""
+    - If both sides' conditions are met at once (or nobody is left), it is a draw. Two exceptions give the
+      wolves the win: the blood moon apostle's last night, and a wolf beauty's charm kill that completed the
+      wolves' condition (board rule wolf_beauty_charm_win_priority)."""
     alive = N.alive(game)
 
     if game.bomber_win:
@@ -50,18 +71,7 @@ def evaluate(game: Game) -> Outcome | None:
 
     wolves = [p for p in alive if p.state.get("faction") == "WEREWOLF"]
     good = [p for p in alive if p.state.get("faction") == "VILLAGER"]
-
-    wolf_targets = game.wolf_targets()
-    wolves_win_reason = None
-    side_groups = [SIDE_TARGETS[t] for t in wolf_targets if t in SIDE_TARGETS]
-    in_game = {_category(game, p) for p in game.players.values()}
-    for group in side_groups:
-        if group in in_game and not any(_category(game, p) == group for p in alive):
-            wolves_win_reason = "狼人屠光了所有平民" if group == "CITIZEN" else "狼人屠光了所有神職"
-            break
-    if CITY_TARGET in wolf_targets or not any(g in in_game for g in side_groups):
-        if not good:
-            wolves_win_reason = "狼人屠光了所有好人"
+    wolves_win_reason = wolf_win_reason(game, alive)
 
     wolves_dead = not wolves
     if not alive:
@@ -75,6 +85,8 @@ def evaluate(game: Game) -> Outcome | None:
     if wolves_dead and wolves_win_reason:
         if game.last_wolf_night:  # the blood moon apostle's last night: the wolves' kill decides
             return Outcome("WEREWOLF", "血月使徒的最後一夜，好人陣營被屠邊")
+        if game.charm_win:  # the wolf beauty's charm finished the side: it counts like a wolf knife landing first
+            return Outcome("WEREWOLF", f"狼美人魅惑帶人完成屠邊：{wolves_win_reason}")
         return Outcome("DRAW", "雙方勝利條件同時達成")
     if wolves_dead and not good:
         return Outcome("DRAW", "好人與狼人都已出局")

@@ -1,0 +1,30 @@
+{
+  "id": "12p_wolf_beauty_guard_godlie",
+  "name": "12 人 GodLie 版：狼美守衛",
+  "players": 12,
+  "fill_role": "villager",
+  "roles": [
+    "seer",
+    "witch",
+    "hunter",
+    "guard",
+    "villager",
+    "villager",
+    "villager",
+    "villager",
+    "wolf_beauty",
+    "werewolf",
+    "werewolf",
+    "werewolf"
+  ],
+  "rules": {
+    "witch_first_night_self_heal": false,
+    "witch_later_nights_self_heal": false,
+    "wolf_beauty_charm_causes": [
+      "VOTE_EXILE",
+      "HUNTER_SHOT",
+      "WOLF_KING_SHOT"
+    ]
+  },
+  "note": "GodLie 版：狼美人被毒殺時，被魅惑的玩家不會死亡。夜間狼刀是否觸發尚待確認（狼美人本來就不能被刀）。"
+}

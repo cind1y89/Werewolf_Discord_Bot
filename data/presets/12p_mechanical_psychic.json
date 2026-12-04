@@ -20,5 +20,6 @@
   "rules": {
     "witch_first_night_self_heal": false,
     "witch_later_nights_self_heal": false
-  }
+  },
+  "note": "機械狼採用 2026 規則：任一夜學習一次，下一夜生效；學到守衛擋所有夜間傷害，擋下一次就失效；學到狼人有一次無敵刀。"
 }

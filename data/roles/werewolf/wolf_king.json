@@ -46,7 +46,8 @@
       "KNIGHT_DUEL",
       "WITCH_HUNTER_HUNT",
       "NIGHTMARE_REFLECT",
-      "WOLF_KING_SHOT"
+      "WOLF_KING_SHOT",
+      "MECH_EXTRA_KILL"
     ],
     "forbidden_causes": [
       "WITCH_POISON",

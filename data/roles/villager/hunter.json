@@ -37,7 +37,8 @@
       "WOLF_ATTACK",
       "VOTE_EXILE",
       "HUNTER_SHOT",
-      "WOLF_KING_SHOT"
+      "WOLF_KING_SHOT",
+      "MECH_EXTRA_KILL"
     ],
     "forbidden_causes": [
       "WITCH_POISON",

@@ -1,0 +1,14 @@
+{
+  "id": "6p_basic",
+  "name": "6 人娛樂局：獵獵獵獵獵人局",
+  "players": 6,
+  "fill_role": "villager",
+  "roles": [
+    "werewolf",
+    "hunter",
+    "hunter",
+    "hunter",
+    "hunter",
+    "hunter"
+  ]
+}

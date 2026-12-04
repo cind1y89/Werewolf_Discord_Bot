@@ -19,6 +19,7 @@
   ],
   "rules": {
     "witch_first_night_self_heal": false,
-    "witch_later_nights_self_heal": false
+    "witch_later_nights_self_heal": false,
+    "nightmare_can_fear_wolves_after_first_night": false
   }
 }

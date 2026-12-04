@@ -4,10 +4,10 @@ No Discord code here, so it can be tested on its own. The Discord side is game/n
 """
 from __future__ import annotations
 
-import copy
 import random
 from dataclasses import dataclass, field
 
+from . import mech as M
 from .deaths import apply_deaths
 from .models import Game, Player
 
@@ -16,12 +16,13 @@ CAUSE_NAMES = {
     "WOLF_KING_SHOT": "狼王開槍", "LOVER_LINK": "殉情", "WOLF_BEAUTY_LINK": "狼美人魅惑殉情",
     "DREAM_CATCHER_EFFECT": "攝夢人效果", "WITCH_HUNTER_HUNT": "獵魔人狩獵", "KNIGHT_DUEL": "騎士決鬥",
     "SUICIDE": "自爆", "WHITE_WOLF_KING_EXPLODE": "白狼王自爆帶走", "NIGHTMARE_REFLECT": "惡靈騎士反傷",
-    "MIRACLE_MERCHANT_BACKFIRE": "奇蹟商人反噬", "BOMBER_EXPLODE": "炸彈人爆炸",
+    "MIRACLE_MERCHANT_BACKFIRE": "奇蹟商人反噬", "BOMBER_EXPLODE": "炸彈人爆炸", "MECH_EXTRA_KILL": "機械狼額外刀",
 }
 ROLE_EMOJI = {
     "werewolf": "🐺", "seer": "🔮", "witch": "🧪", "guard": "🛡️", "cupid": "💘", "thief": "🦝",
-    "wild_child": "🌱", "magician": "🎩", "mechanical_wolf": "🤖", "miracle_merchant": "🎁",
-    "dream_catcher": "💤", "wolf_beauty": "💋", "witch_hunter": "⚔️", "gargoyle": "🗿",
+    "wild_child": "🌱", "magician": "🎩", "mechanical_wolf": "🤖", "big_mechanical_wolf": "🤖",
+    "small_mechanical_wolf": "🤖", "miracle_merchant": "🎁",
+    "dream_catcher": "💤", "wolf_beauty": "💋", "wolf_beauty_plus": "💋", "witch_hunter": "⚔️", "gargoyle": "🗿",
     "gravekeeper": "⚰️", "psychic": "🔍", "nightmare": "😱", "crow": "🐦", "silencer": "🤐",
     "fortune_teller": "🧿", "bear_trainer": "🐻", "bomber": "💣",
 }
@@ -43,6 +44,7 @@ REDIRECTED = {
     "guard_protect", "check_faction", "use_poison", "assign_sleepwalker", "grant_lucky_skill",
     "lucky_check", "lucky_poison", "lucky_protect", "charm_player", "hunt_suspect",
     "exact_role_check", "mimic_target_ability", "curse_player", "silence_player", "bind_three",
+    "mech_guard", "mech_poison", "mech_check", "mech_seer",
 }
 
 
@@ -119,10 +121,8 @@ def custom(player: Player) -> dict:
 def wolves_turn_actors(game: Game) -> list[Player]:
     """The pack. When every pack wolf is dead, the remaining solo wolves take over the attack."""
     pack = [p for p in game.players.values() if game.is_pack_wolf(p)]
-    if any(p.state["is_alive"] for p in pack):
-        return pack
     solo = [p for p in game.players.values() if category(game, p) == "SOLO_WOLF"]
-    return solo if any(p.state["is_alive"] for p in solo) else []
+    return M.knife_holders(game, pack, solo)  # 2024: regular pack -> big mechanical wolf -> small one
 
 
 def wolves_blocked(game: Game, state: NightState) -> bool:
@@ -137,12 +137,13 @@ def candidate_turns(game: Game, state: NightState) -> list[Turn]:
         turns.append(Turn("wolves", "狼人", "🐺", "wolf_pack_attack", WOLF_PRIORITY, game.wolf_seconds, wolves))
 
     players = list(game.players.values())
-    copied = {custom(p).get("copied_role") for p in players if state.number > 1} - {None}
-    for rid in {p.role_id for p in players} | copied:
+    for rid in {p.role_id for p in players}:
         role = game.data["roles"][rid]
         for ab in role["abilities"]:
             if ab["trigger"] not in ("NIGHT", "FIRST_NIGHT") or ab["id"] not in PANEL_ABILITIES:
                 continue
+            if ab["id"] == M.LEARN:
+                continue  # the mechanical wolves' learning turns come from game/mech.py
             if ab["trigger"] == "FIRST_NIGHT" and state.number != 1:
                 continue
             if state.number < MIN_NIGHT.get(ab["id"], 1):
@@ -151,13 +152,12 @@ def candidate_turns(game: Game, state: NightState) -> list[Turn]:
             if ab.get("active_when") == "FIRST_NIGHT_OR_LAST_WOLF" and state.number > 1:
                 if any(game.is_pack_wolf(w) and w.state["is_alive"] for w in players):
                     actors = []  # the gargoyle checks after the first night only once the pack is dead
-            if ab["trigger"] == "NIGHT":
-                actors += [p for p in players if p.role_id != rid and custom(p).get("copied_role") == rid
-                           and state.number > 1]
             if actors:
                 turns.append(Turn(f"{rid}:{ab['id']}", role["name"], ROLE_EMOJI.get(rid, "🎭"), ab["id"],
                                   ab["execution"]["priority"], game.night_seconds, actors))
 
+    for key, name, emoji, ability, priority, actors in M.turns(game, state, wolves):
+        turns.append(Turn(key, name, emoji, ability, priority, game.night_seconds, actors))
     if state.extra.get("lovers_pending") and game.lovers:
         turns.append(Turn("lovers", "情侶", "💞", "lovers_info", 5.5, game.night_seconds,
                           [game.players[i] for i in game.lovers]))
@@ -212,6 +212,8 @@ def seer_options(game: Game, seer: Player) -> list[Player]:
 def options_for(game: Game, state: NightState, actor: Player, ability: str) -> list[Player]:
     """Who this actor may pick for a one-target ability."""
     others = [p for p in alive(game) if p.id != actor.id]
+    if ability.startswith("mech_") or ability == M.LEARN:
+        return M.options(game, state, actor, ability, wolf_options(game, state))
     if ability == "guard_protect":
         return guard_options(game, actor)
     if ability in ("curse_player", "silence_player"):
@@ -220,7 +222,9 @@ def options_for(game: Game, state: NightState, actor: Player, ability: str) -> l
     if ability == "fear_player":
         last = custom(actor).get("last_feared_player_id")
         options = [p for p in others if p.id != last]  # not two nights in a row
-        if state.number == 1 or not settings(game)["nightmare_can_fear_wolves_after_first_night"]:  # night 1: never
+        key = ("nightmare_first_night_can_fear_wolves" if state.number == 1
+               else "nightmare_can_fear_wolves_after_first_night")
+        if not settings(game)[key]:  # the board decides, for night 1 and for the nights after
             options = [p for p in options if p.state["faction"] != "WEREWOLF"]
         return options
     if ability == "charm_player":
@@ -307,6 +311,9 @@ def witch_options(game: Game, witch: Player, state: NightState) -> dict:
     """What the witch may do tonight."""
     s = settings(game)
     victim = state.wolf_target
+    hidden = bool(state.extra.get("invincible")) and s["mech_invincible_bypass_antidote"]
+    if hidden:  # an invincible knife: the witch is not shown it and cannot save it
+        victim = None
     healed = bool(state.acts.get("use_antidote", {}).get(witch.id))
     poisoned = bool(state.acts.get("use_poison", {}).get(witch.id))
     self_ok = s["witch_first_night_self_heal"] if state.number == 1 else s["witch_later_nights_self_heal"]
@@ -317,7 +324,8 @@ def witch_options(game: Game, witch: Player, state: NightState) -> dict:
         and not poisoned
     )
     can_poison = resource_left(witch, "poison") > 0 and not healed
-    return {"victim": victim, "can_heal": can_heal, "can_poison": can_poison, "self_heal_ok": bool(self_ok)}
+    return {"victim": victim, "can_heal": can_heal, "can_poison": can_poison, "self_heal_ok": bool(self_ok),
+            "hidden": hidden}
 
 
 def thief_options(game: Game) -> list[int]:
@@ -354,6 +362,11 @@ def finish_turn(game: Game, state: NightState, turn: Turn) -> None:
             state.log.append("狼隊有人被夢魘恐懼，今晚無法襲擊。")
         else:
             state.wolf_target = state.redirect(tally_wolf_votes(state.wolf_votes, [p.id for p in wolf_options(game, state)]))
+        M.note_phase(game, turn.actors, state.number)  # the first night of a knife phase (2024 extra knife)
+        return
+    if ability.startswith("mech_") or ability == M.LEARN:
+        for actor in actors:
+            M.finish(game, state, ability, actor)
         return
 
     if ability == "assign_sleepwalker":  # mandatory: a dream catcher who did not choose gets a random target
@@ -420,10 +433,6 @@ def finish_turn(game: Game, state: NightState, turn: Turn) -> None:
                 game.swapped |= set(pair)
                 state.log.append(f"魔術師交換了 {label(game, pair[0])} 與 {label(game, pair[1])}。")
 
-        elif ability == "mimic_target_ability":
-            target = state.acts.get(ability, {}).get(actor.id)
-            if target is not None:
-                copy_abilities(game, actor, game.players[target])
 
         elif ability == "grant_lucky_skill":
             target = state.acts.get(ability, {}).get(actor.id)
@@ -457,18 +466,6 @@ def cupid_rules(game: Game, cupid: Player) -> list[dict]:
     return game.role_of(cupid).get("dynamic_rules", [])
 
 
-def copy_abilities(game: Game, wolf: Player, target: Player) -> None:
-    """Mechanical wolf: learn the target's skills (usable from night 2) and seer result."""
-    role = game.role_of(target)
-    custom(wolf)["copied_from_player_id"] = target.id
-    custom(wolf)["copied_role"] = target.role_id
-    wolf.state["seer_result"] = target.state.get("seer_result", "VILLAGER")
-    for name, res in copy.deepcopy(role.get("resources", {})).items():
-        wolf.state["resources"].setdefault(name, res)
-    for key, value in copy.deepcopy(role.get("custom_data", {})).items():
-        custom(wolf).setdefault(key, value)
-
-
 # ---------------------------------------------------------------- resolution
 def _immune(role: dict, cause: str) -> bool:
     """Does the role's passive ability make it immune to this cause at night? (from the JSON)"""
@@ -497,7 +494,9 @@ def resolve_night(game: Game, state: NightState) -> NightResult:
     faction = lambda pid: game.players[pid].state["faction"]  # noqa: E731
 
     # 2. protections and sleepwalkers
-    guarded = set(state.targets("guard_protect")) | set(state.targets("lucky_protect"))
+    guard_set = set(state.targets("guard_protect"))
+    lucky_set = set(state.targets("lucky_protect"))
+    invincible = bool(state.extra.get("invincible"))  # 2024: the pack's knife tonight is an invincible knife
     sleepwalkers: dict[int, int] = {}
     dream_kills: list[tuple[int, str]] = []
     for dc, target in state.acts.get("assign_sleepwalker", {}).items():
@@ -514,7 +513,10 @@ def resolve_night(game: Game, state: NightState) -> NightResult:
     damage: list[tuple[int, str]] = []
     if state.wolf_target is not None:
         damage.append((state.wolf_target, "WOLF_ATTACK"))
-    for ability in ("use_poison", "lucky_poison"):
+    for ability in (M.AWAKEN, M.EXTRA):  # a mechanical wolf's extra knife
+        damage += [(t, M.EXTRA_KILL) for t in state.targets(ability)]
+    awaken_targets = set(state.targets(M.AWAKEN))
+    for ability in ("use_poison", "lucky_poison", M.POISON):
         damage += [(t, "WITCH_POISON") for t in state.targets(ability)]
     for hunter_id, target in state.acts.get("hunt_suspect", {}).items():
         if target is None:
@@ -525,22 +527,33 @@ def resolve_night(game: Game, state: NightState) -> NightResult:
             damage.append((hunter_id, "WITCH_HUNTER_HUNT"))  # wrong guess: the hunter pays
     # 4. immunity, then guard / antidote
     healed = set(state.targets("use_antidote"))
+    charmed_tonight = {t for b, t in state.acts.get("charm_player", {}).items()
+                       if t is not None and not _immune_charm(game.role_of(game.players[t]))}
     final: list[tuple[int, str]] = []
     for target, cause in damage:
         player = game.players[target]
         if _immune(game.role_of(player), cause):
             log.append(f"{label(game, target)} 免疫了{CAUSE_NAMES.get(cause, cause)}。")
             continue
-        if target in sleepwalkers and not (cause == "WITCH_HUNTER_HUNT" and target in state.acts.get("hunt_suspect", {})):
+        if cause in s["wolf_beauty_charm_immunity"] and target in charmed_tonight:
+            log.append(f"{label(game, target)} 被狼美人魅惑，免疫了{CAUSE_NAMES.get(cause, cause)}。")
+            continue
+        # an invincible knife: the pack's knife on the 2024 joining night, or the 2026 one-time 覺醒刀
+        breaks = (invincible and cause == "WOLF_ATTACK") or (
+            cause == M.EXTRA_KILL and target in awaken_targets and s["mech_awaken_kill_invincible"])
+        if target in sleepwalkers and not (cause == "WITCH_HUNTER_HUNT" and target in state.acts.get("hunt_suspect", {})) \
+                and not (breaks and s["mech_invincible_bypass_dreamer"]):
             log.append(f"{label(game, target)} 是夢遊者，免疫了夜間傷害。")
             continue
-        if cause == "WOLF_ATTACK":
-            if target in guarded and target in healed:
+        if cause in M.KNIFE_CAUSES:
+            guarded = (target in guard_set and not (breaks and s["mech_invincible_bypass_guard"])) or target in lucky_set
+            saved = target in healed and cause == "WOLF_ATTACK" and not (breaks and s["mech_invincible_bypass_antidote"])
+            if guarded and saved:
                 prevented = not s["guard_and_witch_heal_conflict"]  # 同守同救
                 if not prevented:
                     log.append(f"{label(game, target)} 同守同救，仍然死亡。")
             else:
-                prevented = target in guarded or target in healed
+                prevented = guarded or saved
             if prevented:
                 log.append(f"{label(game, target)} 被狼人襲擊，但被救下。")
                 continue
@@ -564,9 +577,11 @@ def resolve_night(game: Game, state: NightState) -> NightResult:
             final.append((actor_id, "NIGHTMARE_REFLECT"))
             log.append(f"惡靈騎士 {label(game, target)} 反傷了 {label(game, actor_id)}。")
 
-    # wolf beauty's charm: when she dies, the charmed die with her
+    # wolf beauty's charm: when she dies, the charmed die with her. Tonight's charm replaces the last one,
+    # so a beauty only ever takes one player with her.
     for beauty, target in state.acts.get("charm_player", {}).items():
         custom(game.players[beauty])["last_charmed"] = target
+        game.links[:] = [l for l in game.links if not (l[0] == beauty and l[2] == "WOLF_BEAUTY_LINK")]
         if target is not None and not _immune_charm(game.role_of(game.players[target])):
             game.links.append((beauty, target, "WOLF_BEAUTY_LINK"))
 

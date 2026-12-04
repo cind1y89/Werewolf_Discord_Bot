@@ -74,6 +74,8 @@ class Game:
         self.victory_mode: str = game_data["victory_modes"]["default"]
         self.seat_nicks = True  # prefix nicknames with "[seat] "
         self.sheriff_enabled = False  # hold a 警長競選 after the first night (off by default; the host switches it on)
+        self.sheriff_from_board = False  # sheriff_enabled was set by the chosen board
+        self.sheriff_host_choice = False  # the host's own setting, given back when leaving such a board
         self.sheriff: int | None = None  # player id of the sheriff (None: not elected, torn, or no election)
         self.badge_torn = False  # the badge is gone for good (torn up, or swallowed by self-destructing wolves)
         self.election_booms = 0  # wolves that self-destructed during the 警長競選
@@ -120,7 +122,10 @@ class Game:
         self.swapped: set[int] = set()  # players the magician already swapped
         self.last_exiled: int | None = None  # for the gravekeeper
         self.delayed_deaths: list[tuple[int, str]] = []  # blood moon apostle: (player, cause)
+        self.knife_phase_first: dict[str, int] = {}  # 2024 mechanical wolves: first night of each knife phase
+        self.mech_shield: dict[int, int] = {}  # tonight's learned-guard shield: target -> mechanical wolf
         self.dusk_deaths: list[tuple[int, str]] = []  # old rogue: dies when night falls (player, cause)
+        self.charm_win = False  # a wolf beauty's charm kill completed the wolves' condition (wins over a draw)
         self.last_wolf_night = False  # a blood moon apostle just died after surviving to the last night
         self.consecutive_ties = 0  # days in a row that ended in a tie with nobody exiled
         self.bear_gone: set[int] = set()  # bear trainers whose death was announced
@@ -169,6 +174,13 @@ class Game:
         preset = self.data["presets"][preset_id]
         self.role_list = list(preset["roles"])
         self.rule_overrides = dict(preset.get("rules", {}))  # this board's own rules (e.g. the witch cannot self-heal)
+        # a board that comes with a 警長競選 switches it on; leaving it gives the host's own choice back
+        if "sheriff" in preset:
+            if not self.sheriff_from_board:
+                self.sheriff_host_choice = self.sheriff_enabled
+            self.sheriff_enabled, self.sheriff_from_board = bool(preset["sheriff"]), True
+        elif self.sheriff_from_board:
+            self.sheriff_enabled, self.sheriff_from_board = self.sheriff_host_choice, False
 
     def board_notes(self) -> list[str]:
         """What is special about the chosen board, for the setup screens (preset mode only)."""
@@ -441,8 +453,8 @@ def describe_card(game: Game, player: Player) -> str:
     if custom.get("role_model_id") is not None:
         model = game.players[custom["role_model_id"]]
         lines.append(f"🌱 你的榜樣是 {model.seat}號 {model.member.display_name}")
-    if custom.get("copied_role"):
-        lines.append(f"🤖 你學會了「{game.data['roles'][custom['copied_role']]['name']}」的技能，第二夜起可以使用。")
+    if custom.get("mech_learned"):
+        lines.append(mech_card_line(game, player))
     if custom.get("joined_pack") and player.role_id != "werewolf":
         lines.append("🐺 你現在是狼人，夜晚與狼人一起行動。")
 
@@ -467,3 +479,24 @@ def split_message(text: str, limit: int = 1800) -> list[str]:
     if current:
         parts.append(current)
     return parts
+
+
+def mech_card_line(game: Game, player: Player) -> str:
+    """What a mechanical wolf learned and what it can do with it."""
+    c = player.state["custom_state"]
+    name = game.data["roles"][c["mech_learned"]]["name"]
+    line = f"🤖 你學到的身分是「{name}」（第 {c['mech_learned_night']} 夜學習，下一夜起生效）。"
+    if c.get("mech_must_relearn"):
+        return line + "你學到了另一隻機械狼，第二夜要重新學習一次（不能再選另一隻機械狼）。"
+    if game.data["roles"][c["mech_learned"]].get("custom_data", {}).get("mech"):
+        return line + "你學到了另一隻機械狼，沒有重新學習，所以沒有技能。"
+    extras = []
+    if c.get("mech_poison_left"):
+        extras.append("一次毒藥")
+    if c.get("mech_shield_left"):
+        extras.append("一次性守護（擋下一次夜間傷害就失效，不能連續兩晚守同一人）")
+    elif c["mech_learned"] == "guard":
+        extras.append("守護已經失效")
+    if c.get("mech_awaken_left"):
+        extras.append("一次無敵刀（狼刀之外再刀一人，女巫看不到也救不了，守衛擋不住）")
+    return line + ("你擁有：" + "、".join(extras) + "。" if extras else "")

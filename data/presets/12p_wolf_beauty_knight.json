@@ -4,21 +4,30 @@
   "players": 12,
   "fill_role": "villager",
   "roles": [
-    "werewolf",
     "seer",
-    "werewolf",
     "witch",
-    "werewolf",
-    "guard",
-    "wolf_beauty",
     "knight",
     "villager",
     "villager",
     "villager",
-    "villager"
+    "villager",
+    "villager",
+    "wolf_beauty",
+    "werewolf",
+    "werewolf",
+    "werewolf"
   ],
   "rules": {
     "witch_first_night_self_heal": false,
-    "witch_later_nights_self_heal": false
-  }
+    "witch_later_nights_self_heal": false,
+    "wolf_beauty_charm_causes": [
+      "VOTE_EXILE",
+      "HUNTER_SHOT",
+      "WOLF_KING_SHOT",
+      "WITCH_POISON",
+      "KNIGHT_DUEL"
+    ],
+    "wolf_beauty_last_wolf_charm": false
+  },
+  "note": "狼美人被毒殺或被騎士決鬥出局時，魅惑仍然生效；但狼美人是最後一隻狼時，魅惑不生效。"
 }

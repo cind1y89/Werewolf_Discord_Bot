@@ -1,0 +1,38 @@
+{
+  "id": "12p_wolf_beauty_dreamer_double",
+  "name": "12 人特殊板：狼美攝夢",
+  "players": 12,
+  "fill_role": "villager",
+  "roles": [
+    "seer",
+    "witch",
+    "hunter",
+    "dream_catcher",
+    "villager",
+    "villager",
+    "villager",
+    "villager",
+    "wolf_beauty_plus",
+    "werewolf",
+    "werewolf",
+    "werewolf"
+  ],
+  "rules": {
+    "witch_first_night_self_heal": false,
+    "witch_later_nights_self_heal": false,
+    "wolf_beauty_charm_causes": [
+      "VOTE_EXILE",
+      "HUNTER_SHOT",
+      "WOLF_KING_SHOT",
+      "WITCH_POISON"
+    ],
+    "wolf_beauty_last_wolf_charm": true,
+    "wolf_beauty_charm_immunity": [
+      "WOLF_ATTACK",
+      "WITCH_POISON",
+      "VOTE_EXILE",
+      "DREAM_CATCHER_EFFECT"
+    ]
+  },
+  "note": "加強版狼美人：被魅惑者免疫狼刀、毒藥、攝夢殉情連鎖與白天放逐；狼美人被毒殺或身為最後一狼仍會帶走被魅惑者。尚待確認（目前的暫定設定）：狼美人被攝夢直接攝死時魅惑不生效；免疫不涵蓋其他夜間技能（例如獵魔人）。"
+}

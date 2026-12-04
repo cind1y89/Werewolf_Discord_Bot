@@ -1,0 +1,38 @@
+{
+  "id": "mechanical_wolf_double_goplay_2024",
+  "name": "12 人娛百局：2024雙機械狼警長",
+  "players": 12,
+  "fill_role": "villager",
+  "sheriff": true,
+  "roles": [
+    "big_mechanical_wolf",
+    "small_mechanical_wolf",
+    "werewolf",
+    "werewolf",
+    "psychic",
+    "witch",
+    "hunter",
+    "guard",
+    "villager",
+    "villager",
+    "villager",
+    "villager"
+  ],
+  "rules": {
+    "witch_first_night_self_heal": false,
+    "witch_later_nights_self_heal": false,
+    "sheriff_vote_weight": 1.5,
+    "sheriff_swallow_booms": 2,
+    "mech_guard_shield_causes": [
+      "WOLF_ATTACK",
+      "MECH_EXTRA_KILL",
+      "WITCH_POISON",
+      "HUNTER_SHOT",
+      "WOLF_KING_SHOT"
+    ],
+    "mech_invincible_bypass_guard": true,
+    "mech_invincible_bypass_antidote": true,
+    "mech_invincible_bypass_dreamer": false
+  },
+  "note": "警長競選自動開啟：警長 1.5 票、雙爆吞警徽、女巫不能自救。刀權：普通狼人 → 大機械狼 → 小機械狼，大小機械狼夜間不見面。兩隻都學到狼人時，小機械狼回歸狼隊那晚的狼刀是無敵刀（女巫看不到也救不了，守衛擋不住）。學到守衛擋狼刀、毒藥與夜間槍殺，擋下一次就失效。"
+}

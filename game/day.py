@@ -7,6 +7,7 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 
+from . import mech as M
 from . import night as N
 from .deaths import apply_deaths
 from .models import Game, Player
@@ -73,7 +74,7 @@ def tally_exile(votes: dict[int, int | None], valid_ids: list[int],
 # ---------------------------------------------------------------- death triggers
 def can_shoot(game: Game, player: Player, causes: list[str]) -> bool:
     """Does this death trigger the role's death_trigger? Reads allowed/forbidden causes from the JSON."""
-    role = game.role_of(player)
+    role = M.trigger_role(game, player)
     trig = role.get("death_trigger") if role else None
     if not trig or trig["effect"]["type"] != "KILL_TARGET" or N.resource_left(player, "bullet") <= 0:
         return False
@@ -84,7 +85,7 @@ def can_shoot(game: Game, player: Player, causes: list[str]) -> bool:
 
 def why_no_shot(game: Game, player: Player, causes: list[str]) -> str | None:
     """For a role with a death shot that cannot shoot after this death: the reason, else None."""
-    role = game.role_of(player)
+    role = M.trigger_role(game, player)
     trig = role.get("death_trigger") if role else None
     if not trig or trig["effect"]["type"] != "KILL_TARGET" or can_shoot(game, player, causes):
         return None
@@ -96,7 +97,7 @@ def why_no_shot(game: Game, player: Player, causes: list[str]) -> str | None:
 
 
 def has_death_shot(game: Game, player: Player) -> bool:
-    role = game.role_of(player)
+    role = M.trigger_role(game, player)
     trig = role.get("death_trigger") if role else None
     return bool(trig and trig["effect"]["type"] == "KILL_TARGET")
 
@@ -125,7 +126,7 @@ async def resolve_shots(game: Game, deaths: list[tuple[int, list[str]]], choose)
         if target is None or not game.players[target].state["is_alive"]:
             continue
         N.use_resource(shooter, "bullet")
-        cause = game.role_of(shooter)["death_trigger"]["effect"]["cause"]
+        cause = M.trigger_role(game, shooter)["death_trigger"]["effect"]["cause"]
         new = apply_deaths(game, [(target, cause)])  # includes linked deaths (lovers, charm)
         extra += new
         queue += new

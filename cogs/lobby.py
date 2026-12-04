@@ -330,6 +330,8 @@ class RolesView(PanelView):
         roles = [
             (rid, r) for rid, r in game.data["roles"].items()
             if r["initial_state"]["faction"] == self.faction
+            # a board-only role (preset_only, e.g. 大/小機械狼) is listed only while it is in the role list
+            and (not r.get("preset_only") or rid in game.role_list)
         ]
         for i, (rid, r) in enumerate(roles[:25]):
             self.add_item(RoleButton(rid, r["name"], game.role_list.count(rid), i // 5, locked))

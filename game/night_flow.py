@@ -8,6 +8,7 @@ from datetime import timedelta
 import discord
 
 from . import config
+from . import mech as M
 from . import night as N
 from .models import Game, Player
 from .room import isolate_players, move_wolves, refresh_cards, set_voice
@@ -398,6 +399,8 @@ class WitchPanel(OwnedView):
         game, v = self.prompt.game, self.opts["victim"]
         if N.resource_left(self.witch, "antidote") <= 0:  # the antidote is spent: the witch no longer learns who was attacked
             news = "解藥已經使用完畢，請問要使用毒藥嗎？"
+        elif self.opts.get("hidden"):  # an invincible knife tonight: no knife to show, nothing to save
+            news = "昨晚沒有人被襲擊。"  # looks like a quiet night: the witch is not told there is a knife
         else:
             news = f"昨晚被襲擊的是 **{N.label(game, v)}**。" if v is not None else "昨晚沒有人被襲擊。"
         text = "🧪 **女巫**\n" + news
@@ -557,7 +560,7 @@ def make_panel(prompt: Prompt, actor: Player) -> tuple[str, discord.ui.View]:
         icon = N.ROLE_EMOJI.get(actor.role_id, "🔍")
         return _target_panel(
             prompt, actor, ability, f"{icon} **{role['name']}**：選擇要查驗身分的玩家。", "選擇查驗對象",
-            lambda t: f"{icon} {N.label(game, t)} 的身分是 **{game.role_of(real(t))['name']}**。")
+            lambda t: f"{icon} {N.label(game, t)} 的身分是 **{M.shown_role(game, real(t))['name']}**。")
     if ability == "curse_player":
         return _target_panel(
             prompt, actor, ability,
@@ -597,9 +600,44 @@ def make_panel(prompt: Prompt, actor: Player) -> tuple[str, discord.ui.View]:
     if ability == "choose_role_model":
         return _target_panel(prompt, actor, ability, "🌱 **野孩子**：選擇你的榜樣。榜樣出局後你會變成狼人。",
                              "選擇榜樣", lambda t: f"你選擇了 {N.label(game, t)} 作為榜樣。", mandatory=True)
-    if ability == "mimic_target_ability":
-        return _target_panel(prompt, actor, ability, "🤖 **機械狼**：選擇要學習技能的玩家（第二夜起可使用）。",
-                             "選擇學習對象", lambda t: f"你學習了 {N.label(game, t)} 的技能。")
+    if ability == M.LEARN:
+        name = role["name"]
+        learned = lambda t: f"你學習了 {N.label(game, t)}，學到的身分是 **{game.role_of(real(t))['name']}**（下一夜起生效）。"  # noqa: E731
+        if M.spec(game, actor)["learn"] == "ANY_NIGHT":
+            return _target_panel(
+                prompt, actor, ability,
+                f"🤖 **{name}**：選擇一名玩家學習他的身分（整局只能學一次，下一夜起生效；不能選自己）。也可以今晚先不學。",
+                "選擇學習對象", learned, skip_label="今晚不學", skip_text="你今晚沒有學習。")
+        again = M.st(actor).get("mech_must_relearn")
+        header = (f"🤖 **{name}**：你上次學到另一隻機械狼，請重新選一名玩家學習（不能再選另一隻機械狼）。" if again else
+                  f"🤖 **{name}**：選擇一名玩家學習他的身分（不能選自己，下一夜起生效）。")
+        return _target_panel(prompt, actor, ability, header, "選擇學習對象", learned, mandatory=True)
+    if ability == M.INFO:
+        return info(M.info_text(game, actor))
+    if ability == M.AWAKEN:
+        return _target_panel(
+            prompt, actor, ability, "⚙ **無敵刀**：整局一次，在狼刀之外再刀一名玩家（女巫看不到也救不了，守衛擋不住）。也可以留到之後再用。",
+            "選擇覺醒刀目標", lambda t: f"你用覺醒刀襲擊了 {N.label(game, t)}。", skip_label="今晚不用", skip_text="你今晚沒有使用覺醒刀。")
+    if ability == M.EXTRA:
+        return _target_panel(
+            prompt, actor, ability, "⚙ **雙刀**：你取得刀權的第一晚，可以在狼刀之外再刀一名玩家（只有今晚）。",
+            "選擇第二刀目標", lambda t: f"你的第二刀襲擊了 {N.label(game, t)}。", skip_label="不使用", skip_text="你沒有使用第二刀。")
+    if ability == M.GUARD:
+        return _target_panel(
+            prompt, actor, ability, "🛡 **機械狼守護**：選擇守護一名玩家（不能連續兩晚同一人，可以空守）。成功擋下一次就永久失效。",
+            "選擇守護對象", lambda t: f"你守護了 {N.label(game, t)}。", skip_label="空守", skip_text="你今晚空守。")
+    if ability == M.POISON:
+        return _target_panel(prompt, actor, ability, "🧪 **機械狼毒藥**：整局一次，選擇要毒殺的玩家。也可以不用。",
+                             "選擇毒殺對象", lambda t: f"你對 {N.label(game, t)} 使用了毒藥。",
+                             skip_label="不使用", skip_text="你今晚沒有使用毒藥。")
+    if ability == M.CHECK:
+        return _target_panel(
+            prompt, actor, ability, "🔍 **機械狼查驗**：選擇要查驗身分的玩家。", "選擇查驗對象",
+            lambda t: f"🔍 {N.label(game, t)} 的身分是 **{M.shown_role(game, real(t))['name']}**。")
+    if ability == M.SEER:
+        return _target_panel(
+            prompt, actor, ability, "🔮 **機械狼查驗**：選擇要查驗的玩家。", "選擇查驗對象",
+            lambda t: f"🔮 {N.label(game, t)} 是 **{N.seer_result(real(t))}**。")
     if ability in ("bind_lovers", "swap_two_players") and len(N.options_for(game, state, actor, ability)) < 2:
         return info("場上可選的玩家不足兩人，無法發動技能。")
     if ability == "pick_bottom_card_role" and not game.bottom_cards:
@@ -692,8 +730,14 @@ async def auto_act(prompt: Prompt, actor: Player) -> None:
         state.record(ability, actor.id, pick(N.options_for(game, state, actor, ability), 0.75))
     elif ability in ("guard_protect", "check_faction", "lucky_check", "lucky_poison", "lucky_protect",
                      "exact_role_check", "assign_sleepwalker", "charm_player", "choose_role_model",
-                     "mimic_target_ability", "fear_player"):
+                     "fear_player", M.CHECK, M.SEER):
         state.record(ability, actor.id, pick(N.options_for(game, state, actor, ability)))
+    elif ability == M.LEARN:
+        sure = M.spec(game, actor)["learn"] == "FIRST_NIGHT"
+        state.record(ability, actor.id, pick(N.options_for(game, state, actor, ability), 1.0 if sure else 0.6))
+    elif ability in (M.AWAKEN, M.EXTRA, M.GUARD, M.POISON):
+        chance = {M.AWAKEN: 0.6, M.EXTRA: 0.8, M.GUARD: 0.8, M.POISON: 0.3}[ability]
+        state.record(ability, actor.id, pick(N.options_for(game, state, actor, ability), chance))
     elif ability == "bind_three":
         state.record(ability, actor.id, pick(N.options_for(game, state, actor, ability), 0.4)
                      if N.resource_left(actor, "bind_charge") > 0 else None)
@@ -859,6 +903,7 @@ async def run_night(game: Game) -> N.NightResult:
     state = N.NightState(game.night_number)
     state.sealed, game.sealed_tonight = game.sealed_tonight, False  # blood moon apostle's seal
     game.night = state
+    M.start_night(game, state)  # mechanical wolves: last night's shield is gone; a small wolf may join the pack
     living = sorted(N.alive(game), key=lambda p: p.seat)
     roster = "、".join(f"{p.seat}號 {p.member.display_name}{'🎖️' if p.id == game.sheriff else ''}" for p in living)
     await say(game, (f"🌙 **第 {state.number} 夜**，天黑請閉眼。\n"

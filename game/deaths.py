@@ -7,7 +7,45 @@ from .models import Game, Player
 
 # A link only fires for some causes of the source's death (data: the wolf beauty's charm needs an
 # exile or a hunter's shot; a poisoned wolf beauty does not take the charmed player with her).
-LINK_ONLY_CAUSES = {"WOLF_BEAUTY_LINK": {"VOTE_EXILE", "HUNTER_SHOT", "WOLF_KING_SHOT"}}
+from .mech import shield_blocks  # noqa: E402
+
+
+def _settings(game: Game) -> dict:
+    return {**game.data["rule_set"]["settings"], **game.rule_overrides}
+
+
+def link_fires(game: Game, source: int, cause: str, source_causes: list[str], wolves_before: set[int]) -> bool:
+    """Does this link take its target when `source` dies of `source_causes`? Lovers and the sleepwalker
+    always do. The wolf beauty's charm follows the board: which causes of her death trigger it
+    (wolf_beauty_charm_causes) and whether it still works when she was the last wolf (wolf_beauty_last_wolf_charm)."""
+    if cause != "WOLF_BEAUTY_LINK":
+        return True
+    s = _settings(game)
+    if not set(s["wolf_beauty_charm_causes"]) & set(source_causes):
+        return False
+    if not s["wolf_beauty_last_wolf_charm"] and not (wolves_before - {source}):
+        return False  # she was already the last wolf
+    return True
+
+
+def note_charm_win(game: Game, target: int) -> None:
+    """Board rule wolf_beauty_charm_win_priority: if killing this charmed player completes the wolves'
+    condition, the wolves win even when the last wolf died in the same resolution (a charm kill counts
+    like a wolf knife landing first). Called just before the charmed player dies."""
+    if game.charm_win or not _settings(game)["wolf_beauty_charm_win_priority"]:
+        return
+    from .win import wolf_win_reason  # here: win imports night, which imports this module
+    living = [p for p in game.players.values() if p.state.get("is_alive")]
+    if wolf_win_reason(game, living) is None and wolf_win_reason(game, [p for p in living if p.id != target]):
+        game.charm_win = True
+
+
+def charm_protects(game: Game, target: int, cause: str) -> bool:
+    """Board rule (wolf_beauty_charm_immunity): the player a living wolf beauty has charmed is immune to `cause`."""
+    if cause not in _settings(game)["wolf_beauty_charm_immunity"]:
+        return False
+    return any(t == target and c == "WOLF_BEAUTY_LINK" and game.players[b].state.get("is_alive")
+               for b, t, c in game.links)
 
 
 def delays_death(game: Game, player: Player, cause: str) -> bool:
@@ -35,10 +73,14 @@ def apply_deaths(
     A player who dies twice in the same call keeps both causes. A death the role delays (old rogue)
     is parked in game.dusk_deaths and does not appear here, unless `force` (it is time to die)."""
     links = game.links + (extra_links or [])
+    wolves_before = {p.id for p in game.players.values()
+                     if p.state.get("is_alive") and p.state.get("faction") == "WEREWOLF"}
     deaths: dict[int, list[str]] = {}
     queue: list[int] = []
     for pid, cause in events:
         player = game.players[pid]
+        if player.state["is_alive"] and not force and shield_blocks(game, pid, cause):
+            continue  # a mechanical wolf's learned guard shield (one time)
         if player.state["is_alive"] and not force and delays_death(game, player, cause):
             if all(p != pid for p, _ in game.dusk_deaths):
                 game.dusk_deaths.append((pid, cause))
@@ -52,9 +94,12 @@ def apply_deaths(
         src = queue.pop(0)
         for source, target, cause in links:
             if source == src and game.players[target].state["is_alive"]:
-                only = LINK_ONLY_CAUSES.get(cause)
-                if only and not (only & set(deaths[src])):
+                if not link_fires(game, src, cause, deaths[src], wolves_before):
                     continue
+                if charm_protects(game, target, cause):
+                    continue  # e.g. the charmed sleepwalker survives the dream catcher's death
+                if cause == "WOLF_BEAUTY_LINK":
+                    note_charm_win(game, target)
                 kill(game, target)
                 deaths[target] = [cause]
                 queue.append(target)

@@ -1,0 +1,32 @@
+{
+  "id": "12p_wolf_beauty_guard_pandakill",
+  "name": "12 人 PandaKill 版：狼美守衛",
+  "players": 12,
+  "fill_role": "villager",
+  "roles": [
+    "seer",
+    "witch",
+    "hunter",
+    "guard",
+    "villager",
+    "villager",
+    "villager",
+    "villager",
+    "wolf_beauty",
+    "werewolf",
+    "werewolf",
+    "werewolf"
+  ],
+  "rules": {
+    "witch_first_night_self_heal": false,
+    "witch_later_nights_self_heal": false,
+    "wolf_beauty_charm_causes": [
+      "VOTE_EXILE",
+      "HUNTER_SHOT",
+      "WOLF_KING_SHOT",
+      "WITCH_POISON",
+      "WOLF_ATTACK"
+    ]
+  },
+  "note": "PandaKill 版：狼美人被毒殺也會帶走被魅惑的玩家。其他死亡來源的特殊判定尚待確認。"
+}

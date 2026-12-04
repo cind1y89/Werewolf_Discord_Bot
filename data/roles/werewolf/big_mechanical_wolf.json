@@ -1,0 +1,75 @@
+{
+  "id": "big_mechanical_wolf",
+  "name": "大機械狼",
+  "en_name": "Big Mechanical Wolf",
+  "preset_only": true,
+  "initial_state": {
+    "faction": "WEREWOLF",
+    "category": "SOLO_WOLF",
+    "win_condition": "SLAUGHTER_SIDE",
+    "seer_result": "DYNAMIC"
+  },
+  "tags": [
+    "solo_wolf",
+    "mimic_skill",
+    "dynamic_alignment",
+    "no_suicide"
+  ],
+  "skill_description": "不與普通狼人互認。首夜必須學習一名玩家的身分（不能選自己）；學到另一隻機械狼時，第二夜重新學習一次。第二夜你會得知另一隻機械狼學到的身分（不知道是學誰）。刀權順序：普通狼人 → 大機械狼 → 小機械狼。普通狼人全部出局後，由你帶刀。兩隻都學到狼人時，小機械狼下一晚回歸狼隊，那晚狼刀是無敵刀（女巫看不到也救不了，守衛擋不住）；只有一隻學到狼人時，它在自己取得刀權的第一晚可以多刀一人。不可自爆。",
+  "skill_rules": [
+    "首夜必須學習一名其他玩家的身分，被學習的人不會知道。學到另一隻機械狼時，第二夜重新學一次，這次不能再選另一隻機械狼。大、小機械狼夜間不見面，也不會互相認識。",
+    "第二夜你會得知另一隻機械狼學到的身分（不知道他學了誰）。",
+    "學到的能力下一夜起生效：通靈師→查驗身分；女巫→一次毒藥；獵人→死亡時開槍（被毒不能開槍）；守衛→每晚守護一人，擋狼刀、毒藥與夜間槍殺，擋下一次後永久失效；平民→沒有能力。",
+    "刀權順序：普通狼人 → 大機械狼 → 小機械狼。普通狼人全部出局後，由你帶刀。",
+    "兩隻機械狼都學到狼人：小機械狼下一晚回歸狼隊，那晚狼刀是無敵刀（女巫看不到也救不了，守衛擋不住）；普通狼人全部出局後，由大機械狼單獨帶刀（小機械狼暫停），大機械狼取得刀權的第一晚有雙刀；大機械狼出局後才輪到小機械狼。",
+    "只有一隻學到狼人：不提前入隊，在自己取得刀權的第一晚多刀一人（只有那一晚）。",
+    "通靈師查驗你時，看到的是你學到的身分。不能自爆。"
+  ],
+  "actions": {
+    "night": true,
+    "day": false,
+    "passive": false,
+    "death_trigger": false
+  },
+  "resources": {},
+  "ability_refs": [],
+  "abilities": [
+    {
+      "id": "mimic_target_ability",
+      "trigger": "FIRST_NIGHT",
+      "execution": {
+        "phase": "FIRST_NIGHT",
+        "priority": 3,
+        "resolution_timing": "PRE_ACTION",
+        "depends_on": [
+          "thief",
+          "cupid",
+          "wild_child",
+          "magician"
+        ]
+      },
+      "target": {
+        "count": 1,
+        "scope": "ALIVE_PLAYERS",
+        "allow_self": false,
+        "allow_dead": false
+      },
+      "effects": [
+        {
+          "type": "COPY_TARGET_ABILITIES_AND_SEER_RESULT"
+        }
+      ],
+      "restrictions": [],
+      "usage_limit": 2
+    }
+  ],
+  "death_trigger": null,
+  "dynamic_rules": [],
+  "custom_data": {
+    "mech": {
+      "variant": "double",
+      "rank": "big",
+      "learn": "FIRST_NIGHT"
+    }
+  }
+}

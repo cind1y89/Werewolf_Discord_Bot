@@ -9,7 +9,7 @@ import discord
 from . import config
 from . import day as D
 from . import night as N
-from .deaths import apply_deaths
+from .deaths import apply_deaths, charm_protects
 from .models import Game, Player
 from .night_flow import OwnedView, PickSelect, collect, countdown, lock_voice, say, start_warnings, stop_warnings
 from .room import gather_players, move_wolves, refresh_cards, sync_dead_zone
@@ -480,6 +480,10 @@ async def exile(game: Game, exiled: int | None) -> list[int]:
                         "之後不能投票（但仍可發言，再被放逐就會出局）。")
         game.history.append(f"{seat_label(game, exiled)} 翻牌免於放逐。")
         return []
+    if charm_protects(game, exiled, "VOTE_EXILE"):
+        await say(game, f"💋 **{seat_label(game, exiled)}** 被狼美人魅惑，這次放逐無效。")
+        game.history.append(f"{seat_label(game, exiled)} 被魅惑，放逐無效。")
+        return []
     game.last_exiled = exiled
     if D.exile_is_delayed(game, player):
         game.delayed_deaths.append((exiled, "VOTE_EXILE"))
@@ -613,6 +617,7 @@ async def _run_day(game: Game, night_result: N.NightResult) -> Outcome | None:
             for pid in hidden:
                 game.players[pid].state["is_alive"] = False
     speakers = await dawn(game, night_result, greeted=election_today)
+    game.mech_shield = {}  # the learned-guard shield only covers the night (and the dawn shots)
     game.last_words_pending.update(speakers)  # not into the dead zone before their last words
     await announce_effects(game)
     await refresh_cards(game)

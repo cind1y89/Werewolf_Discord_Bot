@@ -1,0 +1,30 @@
+{
+  "id": "mechanical_wolf_goplay_2026",
+  "name": "10 人娛百局：2026單機械狼",
+  "players": 10,
+  "fill_role": "villager",
+  "roles": [
+    "mechanical_wolf",
+    "werewolf",
+    "werewolf",
+    "psychic",
+    "witch",
+    "guard",
+    "villager",
+    "villager",
+    "villager",
+    "villager"
+  ],
+  "rules": {
+    "mech_guard_shield_causes": [
+      "WOLF_ATTACK",
+      "MECH_EXTRA_KILL",
+      "WITCH_POISON",
+      "HUNTER_SHOT",
+      "WOLF_KING_SHOT",
+      "WITCH_HUNTER_HUNT"
+    ],
+    "mech_awaken_kill_invincible": true
+  },
+  "note": "機械狼任一夜學習一次（全場限一次），下一夜生效。學到守衛擋所有夜間傷害（狼刀、毒藥、夜間槍殺），擋下一次就失效；學到狼人有一次無敵刀（女巫看不到也救不了，守衛擋不住）。"
+}
