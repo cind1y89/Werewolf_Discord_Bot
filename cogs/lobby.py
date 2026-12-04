@@ -6,11 +6,14 @@ from discord import app_commands
 from discord.ext import commands
 
 from game import config
-from game.models import CHOICE_RULES, FACTION_NAMES, Game, preset_blurb, rules_text
+from game.models import (CHOICE_RULES, FACTION_EMOJI, FACTION_NAMES, Game, preset_blurb, progress_bar,
+                         release_title)
 from game.night import unsupported_roles
 from game.loop import start_game
 from game.room import check_permissions, setup_room, teardown_room
-from game.setup import deal_roles, default_roles, describe_roles
+from game.setup import deal_roles, default_roles
+
+from .start_menu import CUSTOM, StartWizard
 
 
 # ---------------------------------------------------------------- after the deal
@@ -56,19 +59,28 @@ class LobbyView(discord.ui.View):
         self.games = games
         self.message: discord.Message | None = None
 
+    def sync_buttons(self) -> None:
+        """The deal button is green once the number of players matches the roles."""
+        ok = self.game.count_check()[0]
+        self.start_button.style = discord.ButtonStyle.success if ok else discord.ButtonStyle.secondary
+
     def get_embed(self) -> discord.Embed:
         g = self.game
+        self.sync_buttons()
         names = "\n".join(f"• {p.member.display_name}" for p in g.players.values())
         ok, count_line = g.count_check()
         mode = f"預設：{g.data['presets'][g.preset_id]['name']}" if g.config_mode == "preset" else "自訂"
+        need = g.seats_needed()
         return discord.Embed(
-            title="🐺 狼人殺開局報名中",
+            title=release_title(g.data),
             description=(
                 f"房主：{g.host.mention}\n"
-                f"{count_line}\n"
-                f"角色配置（{mode}）：{g.role_summary()}\n"
+                f"板型：{mode}\n"
+                f"{count_line}\n\n"
+                f"人數　{progress_bar(len(g.players), need)}　{len(g.players)} / {need}\n\n"
+                + "\n".join(g.faction_lines()) + "\n\n"
                 f"遊戲模式：{g.victory_summary()}\n"
-                f"時間：夜晚 {g.night_seconds} 秒｜發言 {g.speak_text}\n"
+                f"時間：夜晚 {g.night_seconds} 秒｜狼人 {g.wolf_seconds} 秒｜發言 {g.speak_text}\n"
                 f"警長競選：{'開' if g.sheriff_enabled else '關'}\n\n**玩家名單：**\n{names}"
             ),
             color=discord.Color.dark_red(),
@@ -91,6 +103,19 @@ class LobbyView(discord.ui.View):
             await interaction.response.send_message("你已經在名單裡了！", ephemeral=True)
         else:
             g.add_player(interaction.user)
+            await interaction.response.edit_message(embed=self.get_embed(), view=self)
+
+    @discord.ui.button(label="退出", style=discord.ButtonStyle.secondary, emoji="🚪")
+    async def leave_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        g = self.game
+        if g.is_started:
+            await interaction.response.send_message("遊戲已經開始了！", ephemeral=True)
+        elif interaction.user.id == g.host.id:
+            await interaction.response.send_message("房主不能退出，要取消請用 /reset。", ephemeral=True)
+        elif interaction.user.id not in g.players:
+            await interaction.response.send_message("你不在名單裡。", ephemeral=True)
+        else:
+            del g.players[interaction.user.id]
             await interaction.response.edit_message(embed=self.get_embed(), view=self)
 
     @discord.ui.button(label="加假人（測試）", style=discord.ButtonStyle.secondary, emoji="🤖")
@@ -253,8 +278,6 @@ class ConfirmView(discord.ui.View):
 
 
 # ---------------------------------------------------------------- config panel
-FACTION_EMOJI = {"VILLAGER": "😇", "WEREWOLF": "🐺", "THIRD_PARTY": "🎭"}
-
 class RoleButton(discord.ui.Button):
     def __init__(self, role_id: str, name: str, count: int, row: int, disabled: bool):
         super().__init__(
@@ -310,9 +333,6 @@ class RolesView(PanelView):
         ]
         for i, (rid, r) in enumerate(roles[:25]):
             self.add_item(RoleButton(rid, r["name"], game.role_list.count(rid), i // 5, locked))
-
-
-CUSTOM = "__custom__"
 
 
 class ConfigSelect(discord.ui.Select):
@@ -571,60 +591,10 @@ class ConfigPanel:
             await msg.edit(view=view)
         await self.controls_msg.edit(embed=self.get_embed(), view=self.controls_view)
         if self.lobby.message:
-            await self.lobby.message.edit(embed=self.lobby.get_embed())
+            await self.lobby.message.edit(embed=self.lobby.get_embed(), view=self.lobby)
 
 
 # ---------------------------------------------------------------- commands
-# ---------------------------------------------------------------- the start menu
-class BoardSelect(discord.ui.Select):
-    def __init__(self, data: dict):
-        options = [
-            discord.SelectOption(label=p["name"][:100], value=pid, description=preset_blurb(p) or None)
-            for pid, p in list(data["presets"].items())[:24]
-        ]
-        options.append(discord.SelectOption(
-            label="自訂配置", value=CUSTOM, description="自己選角色（先給一組基本配置，之後可以改）"))
-        super().__init__(placeholder="選擇板型（人數以報名的玩家為準）", options=options)
-
-    async def callback(self, interaction: discord.Interaction):
-        await self.view.chose_board(interaction, self.values[0])
-
-
-class StartWizard(discord.ui.View):
-    """/werewolf: pick a board (or a custom set). Host only. The number of players is whoever joins."""
-
-    def __init__(self, cog: "Lobby", host: discord.abc.User):
-        super().__init__(timeout=180)
-        self.cog, self.host = cog, host
-        self.data = cog.bot.game_data
-        self.add_item(BoardSelect(self.data))
-
-    def boards_embed(self, note: str = "") -> discord.Embed:
-        lines = []
-        for pid, p in self.data["presets"].items():
-            extras = [t for t in (rules_text(p.get("rules", {})), p.get("note")) if t]
-            lines.append(f"**{p['name']}**\n{describe_roles(self.data, p['roles'])}"
-                         + (f"\n_{'；'.join(extras)}_" if extras else ""))
-        text = (note + "\n\n" if note else "") + "選一個板型，再讓玩家報名。**報名的人數必須等於角色數量**，不相符就不能開始。\n\n"
-        text += "\n\n".join(lines)
-        return discord.Embed(title="🐺 開一局狼人殺", description=text[:4000], color=discord.Color.dark_red())
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id != self.host.id:
-            await interaction.response.send_message("這是開局者的選單。", ephemeral=True)
-            return False
-        return True
-
-    async def chose_board(self, interaction: discord.Interaction, board: str) -> None:
-        error = await self.cog.open_lobby(interaction, board)
-        if error:
-            await interaction.response.edit_message(embed=self.boards_embed(f"⚠️ {error}"), view=self)
-            return
-        self.stop()
-        await interaction.response.edit_message(
-            content="✅ 已開啟，請到頻道裡的報名訊息操作（⚙️ 設定遊戲 可以再改板型與設定）。", embed=None, view=None)
-
-
 class Lobby(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -654,8 +624,10 @@ class Lobby(commands.Cog):
         except (discord.Forbidden, discord.HTTPException):
             pass
 
-    async def open_lobby(self, interaction: discord.Interaction, board: str) -> str | None:
-        """Create the game and post the lobby in the channel. `board` is a preset id or CUSTOM.
+    async def open_lobby(self, interaction: discord.Interaction, board: str,
+                         players: int | None = None) -> str | None:
+        """Create the game and post the lobby in the channel. `board` is a preset id or CUSTOM
+        (CUSTOM starts from the basic set for `players`, 6 if not given).
         Returns an error text, or None if it worked."""
         channel_id = interaction.channel_id
         if channel_id in self.games:
@@ -666,7 +638,7 @@ class Lobby(commands.Cog):
         game.client = interaction.client
         game.voice_channel = getattr(interaction.user.voice, "channel", None)  # voice is used if the host is in one
         if board == CUSTOM:
-            game.config_mode, game.role_list = "custom", default_roles(6)
+            game.config_mode, game.role_list = "custom", default_roles(players or 6)
         else:
             game.set_preset(board)
         self.games[channel_id] = game
@@ -682,7 +654,7 @@ class Lobby(commands.Cog):
             await interaction.response.send_message("這個頻道已經有遊戲了！請先使用 /reset 重置。", ephemeral=True)
             return
         wizard = StartWizard(self, interaction.user)
-        await interaction.response.send_message(embed=wizard.boards_embed(), view=wizard, ephemeral=True)
+        await interaction.response.send_message(embed=wizard.embed(), view=wizard, ephemeral=True)
 
     @app_commands.command(name="reset", description="強制結束並重置目前頻道的遊戲")
     async def reset_werewolf(self, interaction: discord.Interaction):

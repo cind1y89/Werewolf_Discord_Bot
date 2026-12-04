@@ -16,6 +16,21 @@ FACTION_NAMES = {
 }
 
 
+def release_title(data: dict) -> str:
+    """'🐺 狼人殺 · RELEASED 2026.11.23_3.0.0' from data/meta.json."""
+    date = str(data.get("last_updated", "?")).replace("-", ".")
+    return f"🐺 狼人殺 · RELEASED {date}_{data.get('schema_version', '?')}"
+
+
+def progress_bar(done: int, total: int, width: int = 12) -> str:
+    """'▰▰▰▱▱▱' for done/total (clamped; an empty total gives an empty bar)."""
+    filled = 0 if total <= 0 else min(width, round(width * max(done, 0) / total))
+    return "▰" * filled + "▱" * (width - filled)
+
+
+FACTION_EMOJI = {"VILLAGER": "😇", "WEREWOLF": "🐺", "THIRD_PARTY": "🎭"}
+
+
 class FakeMember:
     """A bot-controlled player for test mode. Acts automatically at night."""
 
@@ -195,6 +210,27 @@ class Game:
             parts.append(f"{name} ×{n}" if n > 1 else name)
         return "、".join(parts) or "（空）"
 
+    def faction_lines(self) -> list[str]:
+        """One line per faction: '😇 好人陣營 8：預言家、女巫、平民 ×4'."""
+        roles = self.data["roles"]
+        by_faction: dict[str, list[str]] = {}
+        for rid in self.role_list:
+            by_faction.setdefault(roles[rid]["initial_state"]["faction"], []).append(rid)
+        order = [f for f in FACTION_NAMES if f in by_faction] + sorted(set(by_faction) - set(FACTION_NAMES))
+        lines = []
+        for faction in order:
+            ids = by_faction[faction]
+            parts = []
+            for rid in dict.fromkeys(ids):
+                n = ids.count(rid)
+                parts.append(roles[rid]["name"] + (f" ×{n}" if n > 1 else ""))
+            lines.append(f"{FACTION_EMOJI.get(faction, '🎭')} {FACTION_NAMES.get(faction, faction)} {len(ids)}：{'、'.join(parts)}")
+        return lines
+
+    def seats_needed(self) -> int:
+        """Players the chosen roles call for (the thief's two bottom cards are not players)."""
+        return len(self.role_list) - self.extra_cards
+
     # --- victory ---
     def wolf_targets(self) -> list[str]:
         return list(self.data["victory_modes"]["modes"][self.victory_mode]["wolf_targets"])
@@ -218,7 +254,9 @@ class Game:
         extra = f"（含盜賊的 {self.extra_cards} 張底牌）" if self.extra_cards else ""
         if cards == need:
             return True, f"✅ 玩家 {players} 人，角色 {cards} 張{extra}，數量相符。"
-        return False, f"⚠ 人數與角色數量不符：玩家 {players} 人，角色 {cards} 張{extra}，需要 {need} 張才能開始。"
+        seats = cards - self.extra_cards  # players the chosen roles call for
+        gap = f"還差 {seats - players} 人" if players < seats else f"多了 {players - seats} 人"
+        return False, f"⚠ 人數與角色數量不符：玩家 {players} 人，角色 {cards} 張{extra}，需要 {seats} 人才能開始（{gap}）。"
 
     def attendees_text(self) -> str:
         return "、".join(p.member.display_name for p in self.players.values()) or "（沒有人）"
