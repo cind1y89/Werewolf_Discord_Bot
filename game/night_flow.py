@@ -514,9 +514,9 @@ def make_panel(prompt: Prompt, actor: Player) -> tuple[str, discord.ui.View]:
     if ability == "day_vote":
         from . import day as D
         return _target_panel(
-            prompt, actor, ability, "🗳️ **放逐投票**：選擇要放逐的玩家，或棄權。", "選擇放逐對象",
+            prompt, actor, ability, "🗳️ **放逐投票**：選擇要放逐的玩家（可以投自己），或棄權。", "選擇放逐對象",
             lambda t: f"你投票放逐 {N.label(game, t)}。", skip_label="棄權", skip_text="你棄權了。",
-            options=D.vote_options(game, actor, state.extra.get("vote_candidates")),
+            options=D.vote_options(game, actor, state.extra.get("vote_candidates"), allow_self=True),
         )
     if ability == "sheriff_vote":
         from . import day as D
@@ -725,7 +725,7 @@ async def auto_act(prompt: Prompt, actor: Player) -> None:
         state.record(ability, actor.id, pick([p for p in N.alive(game) if p.id != actor.id], 0.7))
     elif ability == "day_vote":
         from . import day as D
-        state.record(ability, actor.id, pick(D.vote_options(game, actor, state.extra.get("vote_candidates")), 0.85))
+        state.record(ability, actor.id, pick(D.vote_options(game, actor, state.extra.get("vote_candidates"), allow_self=True), 0.85))
     elif ability in ("curse_player", "silence_player"):
         state.record(ability, actor.id, pick(N.options_for(game, state, actor, ability), 0.75))
     elif ability in ("guard_protect", "check_faction", "lucky_check", "lucky_poison", "lucky_protect",

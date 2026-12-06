@@ -30,11 +30,12 @@ def voters(game: Game) -> list[Player]:
     return [p for p in N.alive(game) if p.state.get("can_vote", True)]
 
 
-def vote_options(game: Game, voter: Player, only: set[int] | None = None) -> list[Player]:
-    """Who this voter may vote for: living, allowed to be voted, not themselves.
-    In a 平票PK vote `only` limits it to the tied players."""
+def vote_options(game: Game, voter: Player, only: set[int] | None = None,
+                 allow_self: bool = False) -> list[Player]:
+    """Who this voter may vote for: living and allowed to be voted. Themselves only if `allow_self`
+    (the exile vote allows it, the sheriff vote does not). In a 平票PK vote `only` limits it to the tied players."""
     return [p for p in N.alive(game)
-            if p.state.get("can_be_voted", True) and p.id != voter.id and (only is None or p.id in only)]
+            if p.state.get("can_be_voted", True) and (allow_self or p.id != voter.id) and (only is None or p.id in only)]
 
 
 def tally_exile(votes: dict[int, int | None], valid_ids: list[int],
@@ -42,7 +43,7 @@ def tally_exile(votes: dict[int, int | None], valid_ids: list[int],
                 bonus: dict[int, float] | None = None) -> tuple[int | None, dict]:
     """Returns (exiled player id or None, counts).
 
-    Self-votes are ignored. Abstain votes are not looked at. Only the votes for players count: the player
+    A vote for yourself counts like any other (the exile vote allows it). Abstain votes are not looked at. Only the votes for players count: the player
     with the most votes is exiled; if two or more players share the most votes (any number of them),
     detail["tied"] lists them and that is the 平票PK case; with no votes for anyone, nobody is exiled.
     `bonus` adds extra votes to chosen players (the crow's curse)."""
@@ -53,8 +54,6 @@ def tally_exile(votes: dict[int, int | None], valid_ids: list[int],
         weight = weights.get(voter, 1)
         if target is None:
             abstain += weight
-        elif target == voter:
-            continue  # nobody can vote for themselves; such a vote is not counted
         elif target in valid_ids:
             counts[target] = counts.get(target, 0) + weight
     for target, extra in (bonus or {}).items():  # the crow's curse: extra votes for the cursed player
