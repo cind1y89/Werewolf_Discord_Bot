@@ -199,6 +199,8 @@ Bot 已上線：機器人名稱
 
 ## 七、角色介紹
 
+> 完整、最新的規則文件：流程與規則設定見 `data/rules/basicRule.md`，角色判定見 `data/roles/roleType.md`，板子配置見 `data/presets/plateType.md`。
+
 目前共支援 34 個角色。
 
 ### 一、好人陣營：神職（16 個）

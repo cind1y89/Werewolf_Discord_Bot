@@ -59,13 +59,7 @@
           "to_phase": "NIGHT"
         }
       ],
-      "restrictions": [
-        {
-          "type": "RULE_SETTING_CHECK",
-          "setting": "white_wolf_king_can_explode_in_vote",
-          "expected": false
-        }
-      ],
+      "restrictions": [],
       "usage_limit": 1
     }
   ],

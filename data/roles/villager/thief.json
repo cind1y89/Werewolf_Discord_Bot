@@ -50,8 +50,7 @@
       ],
       "restrictions": [
         {
-          "type": "FORCE_WOLF_IF_PRESENT_IN_BOTTOM_CARDS",
-          "rule_key": "thief_must_pick_wolf_if_available"
+          "type": "FORCE_WOLF_IF_PRESENT_IN_BOTTOM_CARDS"
         }
       ],
       "usage_limit": 1
