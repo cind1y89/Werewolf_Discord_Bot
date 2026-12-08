@@ -13,7 +13,16 @@ from game.loop import start_game
 from game.room import check_permissions, setup_room, teardown_room
 from game.setup import deal_roles, default_roles
 
-from .start_menu import CUSTOM, StartWizard
+from .start_menu import CUSTOM, StartWizard, role_intro
+
+
+async def send_role_intro(interaction: discord.Interaction, game: Game) -> None:
+    """角色介紹: the roles of the current board, privately to whoever pressed (players or not)."""
+    text, view = role_intro(game.data, game.role_list)
+    if view is None:
+        await interaction.response.send_message(text, ephemeral=True)
+    else:
+        await interaction.response.send_message(text, view=view, ephemeral=True)
 
 
 # ---------------------------------------------------------------- after the deal
@@ -37,6 +46,10 @@ class StartView(discord.ui.View):
         remaining = StartView(self.game, show_start=False)
         await interaction.response.edit_message(view=remaining if remaining.children else None)
         start_game(self.game)
+
+    @discord.ui.button(label="角色介紹", style=discord.ButtonStyle.secondary, emoji="📖")
+    async def intro_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await send_role_intro(interaction, self.game)  # anyone, also during the game
 
     @discord.ui.button(label="全部身分（測試）", style=discord.ButtonStyle.secondary, emoji="🔍")
     async def debug_button(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -136,6 +149,10 @@ class LobbyView(discord.ui.View):
             await interaction.response.send_message("遊戲已經開始了！", ephemeral=True)
         else:
             await ConfigPanel(self.game, self).open(interaction)
+
+    @discord.ui.button(label="角色介紹", style=discord.ButtonStyle.secondary, emoji="📖", row=1)
+    async def intro_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await send_role_intro(interaction, self.game)  # anyone in the channel, not only the host
 
     @discord.ui.button(label="開始發牌", style=discord.ButtonStyle.primary, emoji="🚀")
     async def start_button(self, interaction: discord.Interaction, button: discord.ui.Button):

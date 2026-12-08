@@ -65,15 +65,15 @@ class CountSelect(discord.ui.Select):
 
 
 class SkillSelect(discord.ui.Select):
-    """Full skill text of one role on the board, as a private message."""
+    """Full skill text of one of these roles, as a private message (only the one who picked sees it)."""
 
-    def __init__(self, data: dict, board: dict):
+    def __init__(self, data: dict, role_ids: list[str], row: int = 1):
         options = [
             discord.SelectOption(label=data["roles"][rid]["name"][:100], value=rid,
                                  description=skill_line(data["roles"][rid], 100))
-            for rid in list(dict.fromkeys(board["roles"]))[:25]
+            for rid in list(dict.fromkeys(role_ids))[:25]
         ]
-        super().__init__(placeholder="🔍 查看完整技能（選一個角色）", options=options, row=1)
+        super().__init__(placeholder="🔍 查看完整技能（選一個角色）", options=options, row=row)
         self.data = data
 
     async def callback(self, interaction: discord.Interaction):
@@ -86,6 +86,23 @@ class SkillSelect(discord.ui.Select):
             embed=discord.Embed(title=role["name"], description=text[:4000], color=discord.Color.dark_red()),
             ephemeral=True,
         )
+
+
+class RoleIntroView(discord.ui.View):
+    """角色介紹 for anyone: the roles of this game, each one's full skill text on request."""
+
+    def __init__(self, data: dict, role_ids: list[str]):
+        super().__init__(timeout=300)
+        self.add_item(SkillSelect(data, role_ids, row=0))
+
+
+def role_intro(data: dict, role_ids: list[str]) -> tuple[str, "RoleIntroView | None"]:
+    """The private reply to the 角色介紹 button: the text, and a role picker (None if there are no roles)."""
+    ids = list(dict.fromkeys(role_ids))
+    if not ids:
+        return "目前還沒有設定角色。", None
+    names = "、".join(data["roles"][rid]["name"] for rid in ids)
+    return f"📖 **角色介紹**（本局角色：{names}）\n選一個角色查看完整技能：", RoleIntroView(data, ids)
 
 
 class StartWizard(discord.ui.View):
@@ -116,7 +133,7 @@ class StartWizard(discord.ui.View):
             self._button("下一個 ▶", None, discord.ButtonStyle.secondary, 0, self._step(1))
         self._button("用這個板型開局", "🚀", discord.ButtonStyle.success, 0, self._open_board)
         self._button("← 返回", None, discord.ButtonStyle.secondary, 0, self._back)
-        self.add_item(SkillSelect(self.data, board))
+        self.add_item(SkillSelect(self.data, board["roles"]))
         self.add_item(CountSelect(self.groups, self.count))
 
     def _button(self, label, emoji, style, row, callback) -> None:
