@@ -104,15 +104,20 @@ async def announce_deaths(game: Game, deaths: list[tuple[int, list[str]]]) -> No
 
 
 # ---------------------------------------------------------------- dawn
-async def dawn(game: Game, result: N.NightResult, greeted: bool = False) -> list[int]:
-    """Announce the night. Returns who now gives last words: everyone who died in the FIRST night,
-    anyone taken by a death shot, and a postponed exile; later nights give none.
-    `greeted`: 天亮了 was already said (the sheriff election came first), so only the news follows."""
+async def dawn_news(game: Game, result: N.NightResult) -> None:
+    """天亮了: who died last night (no causes), or a quiet night."""
     dead = sorted((pid for pid, _ in result.deaths), key=lambda i: game.players[i].seat)
     if dead:
         await say(game, "☀️ **天亮了。** 昨晚死亡：" + "、".join(seat_label(game, pid) for pid in dead))
     else:
         await say(game, "☀️ **天亮了。** 昨晚是平安夜。")
+
+
+async def dawn(game: Game, result: N.NightResult, greeted: bool = False) -> list[int]:
+    """Announce the night. Returns who now gives last words: everyone who died in the FIRST night,
+    anyone taken by a death shot, and a postponed exile; later nights give none.
+    `greeted`: 天亮了 was already said (the sheriff election came first), so only the news follows."""
+    await dawn_news(game, result)
     tag = f"第{game.night_number}夜："
     speakers = [pid for pid, _ in result.deaths] if game.night_number == 1 else []
     speakers += [pid for pid, _ in await shots_for(game, result.deaths, tag, blocked=game.feared_last_night)]
@@ -598,6 +603,12 @@ async def _run_day(game: Game, night_result: N.NightResult) -> Outcome | None:
     await lock_voice(game, set())
     await alert(game)  # a new day starts
     game.last_wolf_night = False
+    # The game is checked as soon as the night is over: a night that decides it ends it at once,
+    # with only the news (no election, no death shots, no last words).
+    outcome = evaluate(game)
+    if outcome:
+        await dawn_news(game, night_result)
+        return outcome
     # 警長競選 comes first on the first day, BEFORE the night's deaths are announced: nobody knows yet who
     # died, so the night's dead still take part (they are treated as alive for the election only).
     election_today = (game.sheriff_enabled and game.sheriff is None and not game.badge_torn

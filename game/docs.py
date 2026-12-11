@@ -49,6 +49,7 @@ SETTING_TEXT = {
     "wolf_beauty_last_wolf_charm": "狼美人是最後一隻狼時，魅惑仍然生效",
     "wolf_beauty_charm_immunity": "被魅惑的人免疫哪些死因（狼美攝夢板用）",
     "wolf_beauty_charm_win_priority": "魅惑帶人完成屠邊時，算狼人勝（優先於平局）",
+    "white_wolf_king_explode_win_priority": "白狼王自爆帶人完成屠邊時，算狼人勝（優先於平局）",
     "mech_guard_shield_causes": "機械狼學到守衛時，守護擋得住哪些死因",
     "mech_awaken_kill_invincible": "機械狼（2026）學狼得到的那一刀是無敵刀",
     "mech_invincible_bypass_guard": "無敵刀：守衛擋不住",

@@ -900,6 +900,7 @@ async def tell_feared(game: Game, state: N.NightState) -> None:
 async def run_night(game: Game) -> N.NightResult:
     """Play one night and return what happened. The day announces it."""
     game.night_number += 1
+    game.wolf_kill_win = None  # the game went on: an old mark must not decide a later draw
     state = N.NightState(game.night_number)
     state.sealed, game.sealed_tonight = game.sealed_tonight, False  # blood moon apostle's seal
     game.night = state

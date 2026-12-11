@@ -25,6 +25,7 @@
   "wolf_beauty_last_wolf_charm": true,
   "wolf_beauty_charm_immunity": [],
   "wolf_beauty_charm_win_priority": true,
+  "white_wolf_king_explode_win_priority": true,
   "mech_guard_shield_causes": [
    "WOLF_ATTACK",
    "MECH_EXTRA_KILL",

@@ -51,8 +51,8 @@ def evaluate(game: Game) -> Outcome | None:
     - Wolves win by the host's victory rule. 屠邊: all citizens or all gods dead (a group that was
       never in the game is ignored; if neither was, it behaves like 屠城). 屠城: all good players dead.
     - If both sides' conditions are met at once (or nobody is left), it is a draw. Two exceptions give the
-      wolves the win: the blood moon apostle's last night, and a wolf beauty's charm kill that completed the
-      wolves' condition (board rule wolf_beauty_charm_win_priority)."""
+      wolves the win: the blood moon apostle's last night, and a kill by a wolf's own skill (the wolf beauty's
+      charm, the white wolf king's explosion) that completed the wolves' condition (board rules)."""
     alive = N.alive(game)
 
     if game.bomber_win:
@@ -85,8 +85,8 @@ def evaluate(game: Game) -> Outcome | None:
     if wolves_dead and wolves_win_reason:
         if game.last_wolf_night:  # the blood moon apostle's last night: the wolves' kill decides
             return Outcome("WEREWOLF", "血月使徒的最後一夜，好人陣營被屠邊")
-        if game.charm_win:  # the wolf beauty's charm finished the side: it counts like a wolf knife landing first
-            return Outcome("WEREWOLF", f"狼美人魅惑帶人完成屠邊：{wolves_win_reason}")
+        if game.wolf_kill_win:  # a wolf's own kill finished the side: it counts like a wolf knife landing first
+            return Outcome("WEREWOLF", f"{game.wolf_kill_win}完成屠邊：{wolves_win_reason}")
         return Outcome("DRAW", "雙方勝利條件同時達成")
     if wolves_dead and not good:
         return Outcome("DRAW", "好人與狼人都已出局")

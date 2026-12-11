@@ -125,7 +125,7 @@ class Game:
         self.knife_phase_first: dict[str, int] = {}  # 2024 mechanical wolves: first night of each knife phase
         self.mech_shield: dict[int, int] = {}  # tonight's learned-guard shield: target -> mechanical wolf
         self.dusk_deaths: list[tuple[int, str]] = []  # old rogue: dies when night falls (player, cause)
-        self.charm_win = False  # a wolf beauty's charm kill completed the wolves' condition (wins over a draw)
+        self.wolf_kill_win: str | None = None  # a wolf's own kill (charm, white wolf king) completed the side
         self.last_wolf_night = False  # a blood moon apostle just died after surviving to the last night
         self.consecutive_ties = 0  # days in a row that ended in a tie with nobody exiled
         self.bear_gone: set[int] = set()  # bear trainers whose death was announced

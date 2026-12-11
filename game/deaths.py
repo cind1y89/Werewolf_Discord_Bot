@@ -28,16 +28,24 @@ def link_fires(game: Game, source: int, cause: str, source_causes: list[str], wo
     return True
 
 
-def note_charm_win(game: Game, target: int) -> None:
-    """Board rule wolf_beauty_charm_win_priority: if killing this charmed player completes the wolves'
-    condition, the wolves win even when the last wolf died in the same resolution (a charm kill counts
-    like a wolf knife landing first). Called just before the charmed player dies."""
-    if game.charm_win or not _settings(game)["wolf_beauty_charm_win_priority"]:
+# Kills by a wolf's own skill that count like a wolf knife landing first: if one completes the wolves'
+# condition, the wolves win even when the last wolf died in the same resolution. cause -> (setting, words)
+WOLF_KILL_PRIORITY = {
+    "WOLF_BEAUTY_LINK": ("wolf_beauty_charm_win_priority", "狼美人魅惑帶人"),
+    "WHITE_WOLF_KING_EXPLODE": ("white_wolf_king_explode_win_priority", "白狼王自爆帶人"),
+}
+
+
+def note_wolf_kill_win(game: Game, target: int, cause: str) -> None:
+    """Called just before `target` dies of `cause`. If that death completes the wolves' condition and the
+    board rule for this kind of kill is on, remember it (game.wolf_kill_win) so the win beats a draw."""
+    rule = WOLF_KILL_PRIORITY.get(cause)
+    if rule is None or game.wolf_kill_win or not _settings(game)[rule[0]]:
         return
     from .win import wolf_win_reason  # here: win imports night, which imports this module
     living = [p for p in game.players.values() if p.state.get("is_alive")]
     if wolf_win_reason(game, living) is None and wolf_win_reason(game, [p for p in living if p.id != target]):
-        game.charm_win = True
+        game.wolf_kill_win = rule[1]
 
 
 def charm_protects(game: Game, target: int, cause: str) -> bool:
@@ -85,6 +93,7 @@ def apply_deaths(
             if all(p != pid for p, _ in game.dusk_deaths):
                 game.dusk_deaths.append((pid, cause))
         elif player.state["is_alive"]:
+            note_wolf_kill_win(game, pid, cause)
             kill(game, pid)
             deaths[pid] = [cause]
             queue.append(pid)
@@ -98,8 +107,7 @@ def apply_deaths(
                     continue
                 if charm_protects(game, target, cause):
                     continue  # e.g. the charmed sleepwalker survives the dream catcher's death
-                if cause == "WOLF_BEAUTY_LINK":
-                    note_charm_win(game, target)
+                note_wolf_kill_win(game, target, cause)
                 kill(game, target)
                 deaths[target] = [cause]
                 queue.append(target)
