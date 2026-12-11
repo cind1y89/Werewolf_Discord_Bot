@@ -11,7 +11,7 @@ from . import day as D
 from . import night as N
 from .deaths import apply_deaths, charm_protects
 from .models import Game, Player
-from .night_flow import OwnedView, PickSelect, collect, countdown, lock_voice, say, start_warnings, stop_warnings
+from .night_flow import OwnedView, PickSelect, add_player_buttons, collect, countdown, lock_voice, say, start_warnings, stop_warnings
 from .room import gather_players, move_wolves, refresh_cards, sync_dead_zone
 from .sheriff import weights as sheriff_weights
 from .sound import alert, beep, resume_sound
@@ -145,12 +145,16 @@ class SkillTargetPanel(OwnedView):
 
     def _build(self) -> None:
         self.clear_items()
-        self.add_item(PickSelect(D.skill_targets(self.game, self.player), "選擇目標", self.selected))
-        ok = discord.ui.Button(label="確認", style=discord.ButtonStyle.success, emoji="✅", row=1,
+        targets = D.skill_targets(self.game, self.player)
+        row = add_player_buttons(self, targets, [self.selected], self.select)
+        if row is None:  # too many players for buttons
+            self.add_item(PickSelect(targets, "選擇目標", self.selected))
+            row = 1
+        ok = discord.ui.Button(label="確認", style=discord.ButtonStyle.success, emoji="✅", row=row,
                                disabled=self.selected is None)
         ok.callback = self._confirm
         self.add_item(ok)
-        cancel = discord.ui.Button(label="取消", style=discord.ButtonStyle.secondary, row=1)
+        cancel = discord.ui.Button(label="取消", style=discord.ButtonStyle.secondary, row=row)
         cancel.callback = self._cancel
         self.add_item(cancel)
 

@@ -109,6 +109,31 @@ class PickSelect(discord.ui.Select):
         await self.view.select(interaction, int(self.values[0]))
 
 
+BUTTONS_PER_ROW = 5
+SKIP = "skip"  # the 棄權 / 不行動 button was chosen: it also needs 確認
+
+
+def add_player_buttons(view: discord.ui.View, players: list[Player], selected, on_pick,
+                       first_row: int = 0, max_rows: int = 4) -> int | None:
+    """One button per player ("3號 小明"), five to a row, from `first_row`. The selected ones are blue.
+    `await on_pick(interaction, player_id)` runs on a click. Returns the next free row, or None (and adds
+    nothing) when the players do not fit in `max_rows` rows; the caller then falls back to a drop-down."""
+    if not players or len(players) > BUTTONS_PER_ROW * max_rows:
+        return None
+    chosen = set(selected or ())
+    for i, p in enumerate(players):
+        button = discord.ui.Button(
+            label=opt_label(p)[:80], row=first_row + i // BUTTONS_PER_ROW,
+            style=discord.ButtonStyle.primary if p.id in chosen else discord.ButtonStyle.secondary,
+        )
+
+        async def callback(interaction: discord.Interaction, pid=p.id):
+            await on_pick(interaction, pid)
+        button.callback = callback
+        view.add_item(button)
+    return first_row + (len(players) - 1) // BUTTONS_PER_ROW + 1
+
+
 class OwnedView(discord.ui.View):
     """A private panel that only its owner may press."""
 
@@ -158,16 +183,22 @@ class ActionPanel(OwnedView):
 
     def _build(self) -> None:
         self.clear_items()
+        row = 0
         if self.options:
-            self.add_item(PickSelect(self.options, self.placeholder, self.selected))
+            row = add_player_buttons(self, self.options, [self.selected], self.select)
+            if row is None:  # too many players for buttons: a drop-down instead
+                self.add_item(PickSelect(self.options, self.placeholder, self.selected))
+                row = 1
         confirm = discord.ui.Button(
             label="確認", style=discord.ButtonStyle.success, emoji="✅",
-            disabled=self.selected is None, row=1,
+            disabled=self.selected is None, row=row,
         )
         confirm.callback = self._confirm
         self.add_item(confirm)
         if self.skip_label:
-            skip = discord.ui.Button(label=self.skip_label, style=discord.ButtonStyle.secondary, row=1)
+            chosen = self.selected == SKIP and not self.back
+            skip = discord.ui.Button(label=self.skip_label, row=row,
+                                     style=discord.ButtonStyle.primary if chosen else discord.ButtonStyle.secondary)
             skip.callback = self._skip
             self.add_item(skip)
 
@@ -176,7 +207,7 @@ class ActionPanel(OwnedView):
         self._build()
         label = N.label(self.prompt.game, target_id)
         await interaction.response.edit_message(
-            content=f"{self.header}\n已選擇：**{label}**。確認無誤請按「確認」，也可以重選。", view=self
+            content=f"{self.header}\n已選擇：**{label}**（藍色）。確認無誤請按「確認」，也可以改按別人。", view=self
         )
 
     def _open(self) -> bool:
@@ -187,6 +218,13 @@ class ActionPanel(OwnedView):
             await interaction.response.edit_message(content="這個回合已結束。", view=None)
             return
         target = self.selected
+        if target == SKIP:  # 棄權 / 不行動, now confirmed: nothing is recorded as a target
+            self.prompt.state.record(self.ability, self.actor.id, None)
+            self.prompt.complete(self.actor.id)
+            await interaction.response.edit_message(content=self.skip_text, view=None)
+            if self.prompt.on_record:
+                await self.prompt.on_record()
+            return
         self.prompt.state.record(self.ability, self.actor.id, target)
         if self.side_effect:
             self.side_effect(target)
@@ -203,11 +241,11 @@ class ActionPanel(OwnedView):
         if not self._open():
             await interaction.response.edit_message(content="這個回合已結束。", view=None)
             return
-        self.prompt.state.record(self.ability, self.actor.id, None)
-        self.prompt.complete(self.actor.id)
-        await interaction.response.edit_message(content=self.skip_text, view=None)
-        if self.prompt.on_record:
-            await self.prompt.on_record()
+        self.selected = SKIP  # chosen, not sent: 確認 sends it
+        self._build()
+        await interaction.response.edit_message(
+            content=f"{self.header}\n已選擇：**{self.skip_label}**（藍色）。確認無誤請按「確認」，也可以改按別人。",
+            view=self)
 
 
 class PairSelect(discord.ui.Select):
@@ -229,19 +267,44 @@ class PairPanel(OwnedView):
         super().__init__(actor, config.PANEL_TIMEOUT)
         self.prompt, self.actor, self.store_key = prompt, actor, store_key
         self.header, self.describe, self.pair = header, describe, None
-        self.add_item(PairSelect(options, "選擇兩名玩家"))
+        self.options, self.skip_label, self.picked = options, skip_label, []
+        self._build()
+
+    def _build(self) -> None:
+        self.clear_items()
+        row = add_player_buttons(self, self.options, self.picked, self.toggle)
+        if row is None:  # too many players for buttons: the two-choice drop-down instead
+            self.add_item(PairSelect(self.options, "選擇兩名玩家"))
+            row = 1
+        skipping = self.pair == SKIP
         self.confirm_btn = discord.ui.Button(label="確認", style=discord.ButtonStyle.success, emoji="✅",
-                                             disabled=True, row=1)
+                                             disabled=self.pair is None, row=row)
         self.confirm_btn.callback = self._confirm
         self.add_item(self.confirm_btn)
-        if skip_label:
-            skip = discord.ui.Button(label=skip_label, style=discord.ButtonStyle.secondary, row=1)
+        if self.skip_label:
+            skip = discord.ui.Button(label=self.skip_label, row=row,
+                                     style=discord.ButtonStyle.primary if skipping else discord.ButtonStyle.secondary)
             skip.callback = self._skip
             self.add_item(skip)
 
+    async def toggle(self, interaction: discord.Interaction, pid: int):
+        """A click picks the player, a second click unpicks; a third pick replaces the first."""
+        if self.pair == SKIP:
+            self.pair = None
+        if pid in self.picked:
+            self.picked.remove(pid)
+        else:
+            self.picked = (self.picked + [pid])[-2:]
+        self.pair = list(self.picked) if len(self.picked) == 2 else None
+        self._build()
+        names = "、".join(N.label(self.prompt.game, i) for i in self.picked) or "（未選）"
+        hint = "確認無誤請按「確認」。" if self.pair else f"還要再選 {2 - len(self.picked)} 位。"
+        await interaction.response.edit_message(content=f"{self.header}\n已選擇：**{names}**。{hint}", view=self)
+
     async def select_pair(self, interaction: discord.Interaction, pair: list[int]):
-        self.pair = pair
-        self.confirm_btn.disabled = False
+        self.picked = list(pair)
+        self.pair = list(pair)
+        self._build()
         names = "、".join(N.label(self.prompt.game, i) for i in pair)
         await interaction.response.edit_message(
             content=f"{self.header}\n已選擇：**{names}**。確認無誤請按「確認」。", view=self
@@ -254,14 +317,22 @@ class PairPanel(OwnedView):
         if not self._open():
             await interaction.response.edit_message(content="這個回合已結束。", view=None)
             return
+        if self.pair == SKIP:
+            self.prompt.complete(self.actor.id)
+            await interaction.response.edit_message(content="你選擇不行動。", view=None)
+            return
         self.prompt.state.extra.setdefault(self.store_key, {})[self.actor.id] = self.pair
         self.prompt.complete(self.actor.id)
         await interaction.response.edit_message(content=self.describe(self.pair), view=None)
 
     async def _skip(self, interaction: discord.Interaction):
-        if self._open():
-            self.prompt.complete(self.actor.id)
-        await interaction.response.edit_message(content="你選擇不行動。", view=None)
+        if not self._open():
+            await interaction.response.edit_message(content="這個回合已結束。", view=None)
+            return
+        self.picked, self.pair = [], SKIP  # chosen, not sent: 確認 sends it
+        self._build()
+        await interaction.response.edit_message(
+            content=f"{self.header}\n已選擇：**{self.skip_label}**（藍色）。確認無誤請按「確認」。", view=self)
 
 
 class InfoPanel(OwnedView):
@@ -345,13 +416,25 @@ class GiftPanel(OwnedView):
 
     def _build(self) -> None:
         self.clear_items()
-        self.add_item(PickSelect(self.options, "選擇幸運兒", self.target, row=0))
-        self.add_item(GiftSelect(self.gift))
-        confirm = discord.ui.Button(label="確認", style=discord.ButtonStyle.success, emoji="✅", row=2,
-                                    disabled=self.target is None or self.gift is None)
+        row = add_player_buttons(self, self.options, [self.target], self.select, max_rows=3)
+        if row is None:  # too many players for buttons
+            self.add_item(PickSelect(self.options, "選擇幸運兒", self.target, row=0))
+            row = 1
+        for key, name in N.GIFTS.items():  # the gift: three buttons, the chosen one is blue
+            gift = discord.ui.Button(label=f"給予：{name}", row=row,
+                                     style=discord.ButtonStyle.primary if key == self.gift else discord.ButtonStyle.secondary)
+
+            async def pick(interaction: discord.Interaction, key=key):
+                await self.pick_gift(interaction, key)
+            gift.callback = pick
+            self.add_item(gift)
+        skipping = self.target == SKIP
+        confirm = discord.ui.Button(label="確認", style=discord.ButtonStyle.success, emoji="✅", row=row + 1,
+                                    disabled=not skipping and (self.target is None or self.gift is None))
         confirm.callback = self._confirm
         self.add_item(confirm)
-        skip = discord.ui.Button(label="不使用", style=discord.ButtonStyle.secondary, row=2)
+        skip = discord.ui.Button(label="不使用", row=row + 1,
+                                 style=discord.ButtonStyle.primary if skipping else discord.ButtonStyle.secondary)
         skip.callback = self._skip
         self.add_item(skip)
 
@@ -367,6 +450,8 @@ class GiftPanel(OwnedView):
         await interaction.response.edit_message(content=self._status(), view=self)
 
     async def pick_gift(self, interaction: discord.Interaction, gift: str):
+        if self.target == SKIP:  # changed their mind after 不使用
+            self.target = None
         self.gift = gift
         self._build()
         await interaction.response.edit_message(content=self._status(), view=self)
@@ -374,6 +459,10 @@ class GiftPanel(OwnedView):
     async def _confirm(self, interaction: discord.Interaction):
         if self.prompt.closed:
             await interaction.response.edit_message(content="這個回合已結束。", view=None)
+            return
+        if self.target == SKIP:
+            self.prompt.complete(self.merchant.id)
+            await interaction.response.edit_message(content="你選擇不使用禮物。", view=None)
             return
         self.prompt.state.record("grant_lucky_skill", self.merchant.id, self.target)
         self.prompt.state.extra.setdefault("gift", {})[self.merchant.id] = self.gift
@@ -383,8 +472,13 @@ class GiftPanel(OwnedView):
         )
 
     async def _skip(self, interaction: discord.Interaction):
-        self.prompt.complete(self.merchant.id)
-        await interaction.response.edit_message(content="你選擇不使用禮物。", view=None)
+        if self.prompt.closed:
+            await interaction.response.edit_message(content="這個回合已結束。", view=None)
+            return
+        self.target, self.gift = SKIP, None  # chosen, not sent: 確認 sends it
+        self._build()
+        await interaction.response.edit_message(
+            content=f"{self.header}\n已選擇：**不使用**（藍色）。確認無誤請按「確認」。", view=self)
 
 
 class WitchPanel(OwnedView):
@@ -400,9 +494,9 @@ class WitchPanel(OwnedView):
         if N.resource_left(self.witch, "antidote") <= 0:  # the antidote is spent: the witch no longer learns who was attacked
             news = "解藥已經使用完畢，請問要使用毒藥嗎？"
         elif self.opts.get("hidden"):  # an invincible knife tonight: no knife to show, nothing to save
-            news = "昨晚沒有人被襲擊。"  # looks like a quiet night: the witch is not told there is a knife
+            news = "今晚沒有人被襲擊。"  # looks like a quiet night: the witch is not told there is a knife
         else:
-            news = f"昨晚被襲擊的是 **{N.label(game, v)}**。" if v is not None else "昨晚沒有人被襲擊。"
+            news = f"今晚被襲擊的是 **{N.label(game, v)}**。" if v is not None else "今晚沒有人被襲擊。"
         text = "🧪 **女巫**\n" + news
         text += f"\n解藥 {N.resource_left(self.witch, 'antidote')} 瓶，毒藥 {N.resource_left(self.witch, 'poison')} 瓶。同一晚只能用一瓶。毒藥不能對自己使用。"
         if N.resource_left(self.witch, "antidote") > 0 and v == self.witch.id and not self.opts["self_heal_ok"]:

@@ -279,9 +279,8 @@ class ConfirmView(discord.ui.View):
             done = "✅ 已發牌。"
             if g.wolf_leaks:
                 done += (
-                    "\n⚠️ 以下玩家不是狼人，但看得到狼人語音頻道："
+                    "\n⚠️ 請注意，以下玩家看得到全部權限頻道，除伺服器擁有者外請調整權限："
                     + "、".join(g.wolf_leaks)
-                    + "\n（伺服器擁有者與管理員無法被隱藏，測試請用一般帳號。）"
                 )
             await interaction.edit_original_response(content=done, embed=None, view=None)
             self.stop()

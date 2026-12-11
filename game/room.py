@@ -40,21 +40,24 @@ def check_permissions(game: Game) -> list[str]:
     return missing
 
 
-def find_wolf_channel_leaks(game: Game) -> list[str]:
-    """Non-wolf real players who can still see the wolf channel, with the reason."""
+def find_channel_leaks(game: Game) -> list[str]:
+    """Real players who can see channels that are not theirs: another player's seat channel, or the wolf
+    channel (server owner, Administrator, or a wrong permission). Every player is checked the same way,
+    wolf or not, so the list says nothing about anyone's role."""
     leaks = []
     for player in game.players.values():
-        if player.is_fake or game.is_pack_wolf(player):
+        if player.is_fake:
             continue
         member = game.guild.get_member(player.id) or player.member
-        if not game.wolf_voice.permissions_for(member).view_channel:
-            continue
         if game.guild.owner_id == member.id:
             reason = "伺服器擁有者"
         elif member.guild_permissions.administrator:
             reason = "擁有「管理員」權限"
-        else:
+        elif any(ch.permissions_for(member).view_channel
+                 for pid, ch in game.private_channels.items() if pid != player.id):
             reason = "頻道權限設定有誤"
+        else:
+            continue
         leaks.append(f"{member.display_name}（{reason}）")
     return leaks
 
@@ -100,9 +103,9 @@ async def setup_room(game: Game) -> list[str]:
             "wolves-den", category=game.voice_channel.category, overwrites=overwrites,
             reason="狼人殺狼人語音",
         )
-        game.wolf_leaks = find_wolf_channel_leaks(game)
 
     await create_private_channels(game)
+    game.wolf_leaks = find_channel_leaks(game)  # after every channel exists; checks every player alike
     await create_dead_zone(game)
     game.room_ready = True
     return failed_nicks
