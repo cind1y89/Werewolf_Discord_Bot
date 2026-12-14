@@ -1,8 +1,11 @@
 from __future__ import annotations
-
 import random
-
+import secrets
 from .models import Game
+
+# The deal (seats and roles) uses the operating system's cryptographic random source: fair like any uniform
+# shuffle, and it cannot be predicted from earlier results. Tests may pass their own seeded random.Random.
+DEAL_RNG = secrets.SystemRandom()
 
 
 def build_role_pool(roles: list[str], fill_role: str, count: int) -> list[str]:
@@ -13,10 +16,10 @@ def build_role_pool(roles: list[str], fill_role: str, count: int) -> list[str]:
     return list(roles) + [fill_role] * (count - len(roles))
 
 
-def assign_seats(game: Game) -> None:
+def assign_seats(game: Game, rng: random.Random | None = None) -> None:
     """Random seats 1..N with two-way lookup."""
     seats = list(range(1, len(game.players) + 1))
-    random.shuffle(seats)
+    (rng or DEAL_RNG).shuffle(seats)
     game.seat_to_user.clear()
     game.user_to_seat.clear()
     for player, seat in zip(game.players.values(), seats):
@@ -25,11 +28,13 @@ def assign_seats(game: Game) -> None:
         game.user_to_seat[player.id] = seat
 
 
-def deal_roles(game: Game) -> None:
-    assign_seats(game)
+def deal_roles(game: Game, rng: random.Random | None = None) -> None:
+    """Shuffle the seats, then shuffle the cards separately: seat and role are independent."""
+    rng = rng or DEAL_RNG
+    assign_seats(game, rng)
     n = len(game.players)
     pool = build_role_pool(game.role_list, game.fill_role, n + game.extra_cards)
-    random.shuffle(pool)
+    rng.shuffle(pool)
     for player, role_id in zip(game.players.values(), pool):
         game.give_role(player, role_id)
     game.bottom_cards = pool[n:]  # the thief's two cards (empty without a thief)
